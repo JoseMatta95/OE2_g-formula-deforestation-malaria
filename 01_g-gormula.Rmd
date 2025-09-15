@@ -1,0 +1,118 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-09-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, message=F, warning=F}
+library(tidyverse)
+library(janitor)
+library(lme4)
+library(sf)
+library(jtools)
+
+```
+
+# Data
+```{r}
+malaria_data <- 
+  read.csv("./Data/malaria_deforest_data.csv") %>% 
+  
+  group_by(iddist) %>% 
+  mutate(
+    
+     pop_landscan = round(pop_landscan),
+     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
+     iddist = as.factor(iddist),
+     year = as.factor(year),
+     
+     tmedia = (tmmx_dist+tmmn_dist)/2,
+     trange = tmmx_dist-tmmn_dist,
+     
+     #Exposure and Outcome
+     deforest_km2_lag = lag(deforest_km2),
+     malaria_cases_lag = lag(malaria_cases),
+     
+     #M1
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), .fns = ~lag(.x), .names = "{.col}_lag"),
+     # M2 y M3
+     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
+                      spei_06_dist:spei_24_dist), .fns = ~lag(.x), .names = "{.col}_lag"),
+     
+     # L covariates
+     across(.cols =c(prep_dist,prep_dist_chrips,
+                     lclu_urban:prop_urbanization), .fns = ~lag(.x), .names = "{.col}_lag")
+
+  ) %>% 
+  filter(
+    year%in% c(2010:2020)
+  ) %>% 
+  group_by(iddist) %>% 
+  mutate(
+    id.sp = cur_group_id(),
+    year_re = as.integer(factor(year)), # for interaction spatial - time
+    id.sp2 = id.sp, # for interaction spatial - time
+  ) %>% 
+  ungroup() 
+```
+
+# G- formula
+
+## Modelling exposition
+
+```{r}
+m_exp<-
+  glmer.nb(malaria_cases_fixed ~ 1 + 
+             
+             (1|iddist) +
+             
+             offset(log(pop_landscan)) +
+             
+              scale(deforest_km2_lag) +
+              scale(lclu_natural_water_lag) +
+              scale(area_oil_km2) +
+              scale(protected_area_total) +
+              scale((edu_prop_lag)) +
+              scale(wi_prop_lag) +
+              scale(trange_lag) +
+              scale(evi_dist_lag) +
+              scale(spei_12_dist) +
+              scale(prep_dist_lag) +
+              scale(prop_urbanization_lag) +
+              scale(lclu_agromosaic_lag) +
+              scale(prop_migration_lag) +
+              scale(total_miningkm2_lag) +
+              scale(qlogis(prop_urbanization)) +
+              scale(areakm2_logging_cum_lag) +
+              scale(prop_area_ethnicity),
+             
+           data = malaria_data
+           )
+
+
+summ(m_exp, exp = T, confint = T)
+
+library(performance)
+check_collinearity(m_exp)
+
+
+summary(malaria_data$prop_urbanization)
+boxplot(malaria_data$prop_urbanization, main = "Prop urbanization")
+```
+
+## Modelling Outcome
+
+```{r}
+
+```
+
+## Modelling confusor
+
+```{r}
+
+```
+
