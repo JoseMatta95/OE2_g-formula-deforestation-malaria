@@ -14,7 +14,131 @@ library(janitor)
 library(lme4)
 library(sf)
 library(jtools)
+library(dagitty)
+```
 
+```{r}
+dag<-
+  dagitty('dag {
+"drought 0" [pos="-0.313,-0.083"]
+"drought 1" [pos="-0.025,-0.067"]
+"education level 0" [pos="-0.313,-0.377"]
+"education level 1" [pos="-0.033,-0.369"]
+"healthcare access" [pos="-0.165,0.406"]
+"land cover 0" [pos="-0.312,-0.224"]
+"land cover 1" [pos="-0.027,-0.215"]
+"land use 0" [pos="-0.316,0.097"]
+"land use 1" [pos="-0.008,0.106"]
+"loggin 0" [pos="-0.239,0.180"]
+"logging 1" [pos="-0.081,0.183"]
+"migration 0" [pos="-0.304,0.174"]
+"migration 1" [pos="-0.011,0.191"]
+"oil extraction" [pos="-0.226,-0.413"]
+"precipitation 0" [pos="-0.309,-0.005"]
+"precipitation 1" [pos="-0.022,0.025"]
+"protected area" [pos="-0.106,-0.410"]
+"river level 0" [pos="-0.285,-0.464"]
+"river level 1" [outcome,pos="-0.030,-0.462"]
+"rural/urban house 0" [pos="-0.296,0.257"]
+"rural/urban house 1" [pos="-0.016,0.285"]
+"temp 0" [pos="-0.313,-0.157"]
+"temp 1" [pos="-0.027,-0.147"]
+"wealth index 0" [pos="-0.311,-0.292"]
+"wealth index 1" [pos="-0.031,-0.280"]
+ForestCoverLoss [pos="-0.166,-0.023"]
+ethnicity [pos="-0.219,0.367"]
+malaria [pos="0.352,-0.036"]
+"drought 0" -> "drought 1" [pos="-0.111,-0.037"]
+"drought 0" -> "land cover 0" [pos="-0.349,-0.127"]
+"drought 0" -> "land cover 1" [pos="-0.144,-0.188"]
+"drought 0" -> "loggin 0" [pos="-0.256,0.085"]
+"drought 0" -> "river level 0" [pos="-0.427,-0.389"]
+"drought 0" -> ForestCoverLoss
+"drought 1" -> "land cover 1" [pos="-0.074,-0.071"]
+"drought 1" -> "logging 1"
+"drought 1" -> "river level 1" [pos="0.075,-0.240"]
+"drought 1" -> malaria
+"education level 0" -> "education level 1" [pos="-0.174,-0.296"]
+"education level 0" -> "healthcare access" [pos="0.015,-0.167"]
+"education level 0" -> "wealth index 0"
+"education level 0" -> ForestCoverLoss
+"education level 1" -> "healthcare access" [pos="-0.171,0.045"]
+"education level 1" -> "wealth index 1"
+"education level 1" -> malaria [pos="0.118,-0.356"]
+"healthcare access" -> malaria [pos="0.025,0.367"]
+"land cover 0" -> "land cover 1" [pos="-0.159,-0.254"]
+"land cover 0" -> ForestCoverLoss
+"land cover 1" -> malaria [pos="0.081,-0.223"]
+"land use 0" -> "land use 1" [pos="-0.169,0.162"]
+"land use 0" -> "rural/urban house 0" [pos="-0.364,0.239"]
+"land use 0" -> ForestCoverLoss
+"land use 1" -> "rural/urban house 1" [pos="-0.065,0.284"]
+"land use 1" -> malaria [pos="0.058,0.171"]
+"loggin 0" -> "land cover 1"
+"loggin 0" -> "logging 1"
+"loggin 0" -> ForestCoverLoss
+"logging 1" -> malaria
+"migration 0" -> "land use 0" [pos="-0.301,0.192"]
+"migration 0" -> "migration 1" [pos="-0.211,0.302"]
+"migration 0" -> ForestCoverLoss [pos="-0.219,0.107"]
+"migration 1" -> "land use 1"
+"migration 1" -> malaria
+"oil extraction" -> "land cover 0"
+"oil extraction" -> "land cover 1"
+"oil extraction" -> "wealth index 0"
+"oil extraction" -> ForestCoverLoss
+"oil extraction" -> malaria [pos="0.277,-0.501"]
+"precipitation 0" -> "drought 0"
+"precipitation 0" -> "land cover 0" [pos="-0.389,-0.078"]
+"precipitation 0" -> "land cover 1"
+"precipitation 0" -> "loggin 0" [pos="-0.283,0.147"]
+"precipitation 0" -> "precipitation 1" [pos="-0.173,0.031"]
+"precipitation 0" -> "river level 0" [pos="-0.416,-0.202"]
+"precipitation 0" -> ForestCoverLoss
+"precipitation 1" -> "drought 1" [pos="-0.050,-0.016"]
+"precipitation 1" -> "land cover 1" [pos="0.021,-0.104"]
+"precipitation 1" -> "logging 1"
+"precipitation 1" -> "river level 1" [pos="-0.115,-0.401"]
+"precipitation 1" -> malaria [pos="0.129,-0.031"]
+"protected area" -> "land cover 0" [pos="-0.192,-0.259"]
+"protected area" -> "land cover 1"
+"protected area" -> "land use 0" [pos="-0.147,-0.240"]
+"protected area" -> "land use 1" [pos="-0.089,0.095"]
+"protected area" -> ForestCoverLoss
+"protected area" -> malaria [pos="0.221,-0.389"]
+"river level 0" -> "land use 0" [pos="-0.495,-0.198"]
+"river level 0" -> "river level 1"
+"river level 0" -> ForestCoverLoss
+"river level 1" -> "land use 1" [pos="0.106,-0.162"]
+"river level 1" -> malaria
+"rural/urban house 0" -> "healthcare access" [pos="-0.281,0.456"]
+"rural/urban house 0" -> "rural/urban house 1" [pos="-0.114,0.250"]
+"rural/urban house 0" -> ForestCoverLoss [pos="-0.184,0.208"]
+"rural/urban house 1" -> "healthcare access"
+"rural/urban house 1" -> malaria [pos="0.212,0.247"]
+"temp 0" -> "drought 0" [pos="-0.294,-0.120"]
+"temp 0" -> "temp 1"
+"temp 0" -> ForestCoverLoss
+"temp 1" -> "drought 1"
+"temp 1" -> malaria
+"wealth index 0" -> "healthcare access" [pos="-0.181,0.215"]
+"wealth index 0" -> "rural/urban house 0" [pos="-0.497,-0.101"]
+"wealth index 0" -> "wealth index 1"
+"wealth index 0" -> ForestCoverLoss
+"wealth index 1" -> "healthcare access" [pos="-0.112,-0.078"]
+"wealth index 1" -> "rural/urban house 1" [pos="0.185,-0.072"]
+"wealth index 1" -> malaria [pos="0.090,-0.278"]
+ForestCoverLoss -> "drought 1"
+ForestCoverLoss -> "land cover 1"
+ForestCoverLoss -> "precipitation 1"
+ForestCoverLoss -> "river level 1"
+ForestCoverLoss -> "temp 1"
+ForestCoverLoss -> malaria [pos="0.091,-0.095"]
+ethnicity -> "healthcare access"
+ethnicity -> "rural/urban house 0"
+ethnicity -> ForestCoverLoss [pos="-0.151,0.175"]
+}
+')
 ```
 
 # Data
@@ -35,84 +159,176 @@ malaria_data <-
      
      #Exposure and Outcome
      deforest_km2_lag = lag(deforest_km2),
+     deforest_cat_lag = factor(lag(deforest_cum_cat)),
      malaria_cases_lag = lag(malaria_cases),
      
      #M1
-     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), .fns = ~lag(.x), .names = "{.col}_lag"),
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
      # M2 y M3
      across(.cols = c(ndvi_dist,evi_dist,savi_dist,
-                      spei_06_dist:spei_24_dist), .fns = ~lag(.x), .names = "{.col}_lag"),
+                      spei_06_dist:spei_24_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
      
      # L covariates
      across(.cols =c(prep_dist,prep_dist_chrips,
-                     lclu_urban:prop_urbanization), .fns = ~lag(.x), .names = "{.col}_lag")
+                     lclu_urban:prop_urbanization), 
+            .fns = ~lag(.x), .names = "{.col}_lag")
 
   ) %>% 
   filter(
     year%in% c(2010:2020)
   ) %>% 
-  group_by(iddist) %>% 
+  ungroup() %>% 
+  select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
+         deforest_km2_lag,deforest_cat_lag,deforest_cum_cat,
+         everything()) %>% 
+  
   mutate(
-    id.sp = cur_group_id(),
-    year_re = as.integer(factor(year)), # for interaction spatial - time
-    id.sp2 = id.sp, # for interaction spatial - time
-  ) %>% 
-  ungroup() 
+    across(lst_dist:prop_urbanization_lag, .fns = ~scale(.x))
+  )
 ```
 
 # G- formula
 
-## Modelling exposition
+## Modelling Outcome
 
 ```{r}
-m_exp<-
-  glmer.nb(malaria_cases_fixed ~ 1 + 
+m_y<-
+  glmer.nb(malaria_cases ~ 1 + 
              
-             (1|iddist) +
+             (1|iddist) + (1|year) +
              
              offset(log(pop_landscan)) +
              
-              scale(deforest_km2_lag) +
-              scale(lclu_natural_water_lag) +
-              scale(area_oil_km2) +
-              scale(protected_area_total) +
-              scale((edu_prop_lag)) +
-              scale(wi_prop_lag) +
-              scale(trange_lag) +
-              scale(evi_dist_lag) +
-              scale(spei_12_dist) +
-              scale(prep_dist_lag) +
-              scale(prop_urbanization_lag) +
-              scale(lclu_agromosaic_lag) +
-              scale(prop_migration_lag) +
-              scale(total_miningkm2_lag) +
-              scale(qlogis(prop_urbanization)) +
-              scale(areakm2_logging_cum_lag) +
-              scale(prop_area_ethnicity),
+              factor(deforest_cat_lag) +
+              trange_lag +
+              lclu_natural_water_lag +
+              area_oil_km2 +
+              protected_area_total +
+              edu_prop_lag+
+              wi_prop_lag +
+              evi_dist_lag +
+              spei_12_dist_lag+
+              prep_dist_lag +
+              lclu_urban_lag +
+              lclu_agromosaic_lag +
+              prop_migration_lag +
+              total_miningkm2_lag +
+              prop_urbanization_lag +
+              areakm2_logging_cum_lag +
+              prop_area_ethnicity,
              
            data = malaria_data
            )
 
 
-summ(m_exp, exp = T, confint = T)
-
-library(performance)
-check_collinearity(m_exp)
-
-
-summary(malaria_data$prop_urbanization)
-boxplot(malaria_data$prop_urbanization, main = "Prop urbanization")
-```
-
-## Modelling Outcome
-
-```{r}
-
+summ(m_y, exp = T, confint = T)
 ```
 
 ## Modelling confusor
 
 ```{r}
+parents(x = dag, v = "river level 1")
 
+m_riverlevel<-
+  lmer(lclu_natural_water ~ 1 +
+         
+         (1|iddist) + 
+             
+         lclu_natural_water_lag +
+         
+         factor(deforest_cat_lag) +
+         spei_12_dist_lag+
+         prep_dist_lag,
+       
+       data = malaria_data
+           )
+
+summ(m_riverlevel, confint = T, exp = T)
+```
+
+```{r}
+parents(x = dag, v = "education level 1")
+
+m_edu<-
+  glm(edu_prop ~ 1 +
+             
+         edu_prop_lag,
+       
+       data = malaria_data
+           )
+
+summ(m_edu, confint = T, exp = T)
+
+```
+
+```{r}
+parents(x = dag, v = "wealth index 1")
+m_wi<-
+  glm(wi_prop ~ 1 +
+             
+         wi_prop_lag +
+         
+         edu_prop,
+       
+       data = malaria_data
+           )
+
+summ(m_wi, confint = T, exp = T)
+```
+
+```{r}
+parents(x = dag, v = "land use 1")
+m_evi<-
+  lmer(evi_dist ~ 1 +
+         
+         (1|iddist) + (1|year) +
+             
+         evi_dist_lag +
+         protected_area_total +
+         prop_migration +
+         lclu_natural_water,
+         
+       data = malaria_data
+           )
+
+summ(m_evi, confint = T, exp = T)
+```
+
+```{r}
+parents(x = dag, v = "temp 1")
+
+m_temp<-
+  lmer(trange ~ 1 +
+         
+          (1|year) +
+             
+         trange_lag +
+         deforest_cat_lag,
+         
+       data = malaria_data
+           )
+
+summ(m_temp, confint = T, exp = T)
+```
+
+```{r}
+parents(x = dag, v = "drought 1")
+
+m_dr<-
+  lmer(spei_12_dist ~ 1 +
+         
+           (1|year) +
+             
+         spei_12_dist_lag +
+         prep_dist +
+         trange +
+         deforest_cat_lag,
+         
+       data = malaria_data
+           )
+
+summ(m_temp, confint = T, exp = T)
 ```
 
