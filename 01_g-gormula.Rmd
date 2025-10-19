@@ -146,6 +146,10 @@ ethnicity -> ForestCoverLoss [pos="-0.151,0.175"]
 malaria_data <- 
   read.csv("./Data/malaria_deforest_data.csv") %>% 
   
+  rename(
+    deforest_cat = deforest_cum_cat
+  ) %>% 
+  
   group_by(iddist) %>% 
   mutate(
     
@@ -159,7 +163,7 @@ malaria_data <-
      
      #Exposure and Outcome
      deforest_km2_lag = lag(deforest_km2),
-     deforest_cat_lag = factor(lag(deforest_cum_cat)),
+     deforest_cat_lag = (lag(deforest_cat)),
      malaria_cases_lag = lag(malaria_cases),
      
      #M1
@@ -181,20 +185,72 @@ malaria_data <-
   ) %>% 
   ungroup() %>% 
   select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
-         deforest_km2_lag,deforest_cat_lag,deforest_cum_cat,
+         deforest_km2_lag,deforest_cat_lag,deforest_cat,
          everything()) %>% 
   
   mutate(
     across(lst_dist:prop_urbanization_lag, .fns = ~scale(.x))
-  )
+  ) 
 ```
 
 # G- formula
 
 ## Modelling Outcome
 
+### all lclu variables + mining (raisg)
 ```{r}
-m_y<-
+
+f_y = malaria_cases ~ 1 + 
+             
+             (1|iddist) + (1|year) +
+             
+             offset(log(pop_landscan)) +
+             
+              deforest_cat_lag +
+             
+              trange_lag +
+              prep_dist_lag +
+              lclu_natural_water_lag +
+             
+              area_oil_km2 +
+              protected_area_total +
+             prop_area_ethnicity +
+             
+              edu_prop_lag+
+              wi_prop_lag +
+             
+              evi_dist_lag +
+             
+              spei_12_dist_lag+
+             
+
+              lclu_urban_lag +
+              lclu_agromosaic_lag +
+             total_miningkm2_lag +
+             areakm2_logging_cum_lag +
+             lclu_oilpalm_lag +
+             lclu_livestock_lag +
+             
+              prop_migration_lag +
+              prop_urbanization_lag
+
+
+
+m_ya<-
+  glmer.nb(formula = f_y,
+             
+           data = malaria_data,
+           
+           verbose = F
+           )
+
+
+summ(m_y, exp = T, confint = T)
+```
+
+### all lclu variables + mining (mapbioma)
+```{r}
+m_yb<-
   glmer.nb(malaria_cases ~ 1 + 
              
              (1|iddist) + (1|year) +
@@ -202,133 +258,364 @@ m_y<-
              offset(log(pop_landscan)) +
              
               factor(deforest_cat_lag) +
+             
               trange_lag +
+              prep_dist_lag +
               lclu_natural_water_lag +
+             
               area_oil_km2 +
               protected_area_total +
+             prop_area_ethnicity +
+             
               edu_prop_lag+
               wi_prop_lag +
+             
               evi_dist_lag +
+             
               spei_12_dist_lag+
-              prep_dist_lag +
+             
+
               lclu_urban_lag +
               lclu_agromosaic_lag +
-              prop_migration_lag +
-              total_miningkm2_lag +
-              prop_urbanization_lag +
+              lclu_mining_lag +
               areakm2_logging_cum_lag +
-              prop_area_ethnicity,
+              lclu_oilpalm_lag +
+              lclu_livestock_lag +
              
-           data = malaria_data
+              prop_migration_lag +
+              prop_urbanization_lag,
+             
+           data = malaria_data,
+           
+           verbose = F
            )
 
 
-summ(m_y, exp = T, confint = T)
+summ(m_yb, exp = T, confint = T)
+```
+
+## Modelling exposition
+
+```{r}
+parents(x = dag, v = "ForestCoverLoss")
+
+f_deforest = deforest_cat ~ 1 + (1|year) + (1|iddist) +
+          trange_lag + prep_dist_lag + lclu_natural_water_lag +
+          area_oil_km2 +protected_area_total +prop_area_ethnicity +
+          edu_prop_lag +wi_prop_lag +evi_dist_lag +
+          spei_12_dist_lag +lclu_urban_lag +lclu_agromosaic_lag +
+          total_miningkm2_lag +areakm2_logging_cum_lag +lclu_oilpalm_lag +
+          lclu_livestock_lag + prop_migration_lag +prop_urbanization_lag
+
+m_deforest<-
+  glmer(formula = f_deforest,
+             
+           data = malaria_data,
+       
+       family = binomial,
+           
+           verbose = F
+           )
+
+
+
 ```
 
 ## Modelling confusor
 
 ```{r}
-parents(x = dag, v = "river level 1")
+parents(x = dag, v = "rural/urban house 1")
 
-m_riverlevel<-
-  lmer(lclu_natural_water ~ 1 +
-         
-         (1|iddist) + 
-             
-         lclu_natural_water_lag +
-         
-         factor(deforest_cat_lag) +
-         spei_12_dist_lag+
-         prep_dist_lag,
+f_urbanprop = prop_urbanization ~ 1 +
+  prop_urbanization_lag + wi_prop +
+  
+   lclu_urban_lag +
+              lclu_agromosaic +
+              lclu_mining +
+              lclu_oilpalm +
+              lclu_livestock
+
+
+m_urbanprop<-
+  glm(formula = f_urbanprop,
        
        data = malaria_data
            )
 
-summ(m_riverlevel, confint = T, exp = T)
+summ(m_urbanprop, confint = T)
+```
+
+
+```{r}
+parents(x = dag, v = "river level 1")
+
+f_river = lclu_natural_water ~ 1 + (1|iddist) + (1|year) +
+  
+  lclu_natural_water_lag +(deforest_cat_lag) +
+  spei_12_dist+ prep_dist
+
+m_riverlevel<-
+  lmer(formula = f_river,
+       
+       data = malaria_data
+           )
+
+
 ```
 
 ```{r}
 parents(x = dag, v = "education level 1")
 
-m_edu<-
-  glm(edu_prop ~ 1 +
+f_edu = edu_prop ~ 1 +  (1|iddist) + (1|year) +
              
-         edu_prop_lag,
+         edu_prop_lag
+
+m_edu<-
+  lmer(formula = f_edu,
        
        data = malaria_data
            )
-
-summ(m_edu, confint = T, exp = T)
 
 ```
 
 ```{r}
 parents(x = dag, v = "wealth index 1")
-m_wi<-
-  glm(wi_prop ~ 1 +
+
+f_wi = wi_prop ~ 1 + (1|iddist) + (1|year) +
              
          wi_prop_lag +
          
-         edu_prop,
+         edu_prop
+
+m_wi<-
+  lmer(formula = f_wi,
        
        data = malaria_data
            )
 
-summ(m_wi, confint = T, exp = T)
+
 ```
 
 ```{r}
 parents(x = dag, v = "land use 1")
-m_evi<-
-  lmer(evi_dist ~ 1 +
+
+f_evi = evi_dist ~ 1 +
          
          (1|iddist) + (1|year) +
              
          evi_dist_lag +
          protected_area_total +
          prop_migration +
-         lclu_natural_water,
+         lclu_natural_water
+  
+m_evi<-
+  lmer(formula = f_evi,
          
        data = malaria_data
            )
-
-summ(m_evi, confint = T, exp = T)
 ```
 
 ```{r}
 parents(x = dag, v = "temp 1")
 
-m_temp<-
-  lmer(trange ~ 1 +
+f_temp = trange ~ 1 +
          
-          (1|year) +
+          (1|year) + (1|iddist) +
              
          trange_lag +
-         deforest_cat_lag,
+         deforest_cat_lag
+
+m_temp<-
+  lmer(formula = f_temp,
          
        data = malaria_data
            )
-
-summ(m_temp, confint = T, exp = T)
 ```
 
 ```{r}
 parents(x = dag, v = "drought 1")
 
-m_dr<-
-  lmer(spei_12_dist ~ 1 +
+f_dr = spei_12_dist ~ 1 +
          
-           (1|year) +
+           (1|year) +(1|iddist) +
              
          spei_12_dist_lag +
          prep_dist +
          trange +
-         deforest_cat_lag,
+         deforest_cat_lag
+
+
+m_dr<-
+  lmer(formula = f_dr,
          
        data = malaria_data
            )
 
-summ(m_temp, confint = T, exp = T)
+```
+
+```{r}
+parents(x = dag, v = "precipitation 1")
+
+f_prep = prep_dist ~ 1 +
+         
+           (1|year) +(1|iddist) +
+             
+         prep_dist_lag +
+         
+         deforest_cat_lag
+
+
+m_prep<-
+  lmer(formula = f_prep,
+         
+       data = malaria_data
+           )
+
+```
+
+```{r}
+parents(x = dag, v = "migration 1")
+
+f_mig = prop_migration ~ 1 +
+             
+         prop_migration_lag
+
+m_mig<-
+  glm(formula = f_mig,
+         
+       data = malaria_data
+           )
+
+```
+
+```{r}
+parents(x = dag, v = "land use 1")
+```
+
+```{r}
+
+f_human = lclu_urban ~ 1 +
+         
+           (1|iddist) +
+             
+         lclu_urban_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+
+
+m_humanset<- 
+  lmer(formula = f_human,
+         
+       data = malaria_data
+           )
+
+
+```
+
+```{r}
+
+f_agro = lclu_agromosaic ~ 1 +
+         
+           (1|iddist) +
+             
+         lclu_agromosaic_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+  
+  
+m_agromosaic<-
+  lmer(formula = f_agro,
+         
+       data = malaria_data
+           )
+
+
+```
+
+```{r}
+
+f_mining = total_miningkm2 ~ 1 +
+         
+           (1|iddist) +
+             
+         total_miningkm2_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+
+
+m_mining<-
+  lmer(formula = f_mining,
+         
+       data = malaria_data
+           )
+
+```
+
+```{r}
+
+f_logg = areakm2_logging_cum ~ 1 +
+         
+           (1|iddist) +
+             
+         areakm2_logging_cum_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+
+
+m_logging<-
+  lmer(formula = f_logg,
+         
+       data = malaria_data
+           )
+```
+
+```{r}
+
+f_oil = lclu_oilpalm ~ 1 +
+         
+           (1|iddist) +
+             
+         lclu_oilpalm_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+  
+  
+m_oilpalm<-
+  lmer(f_oil,
+         
+       data = malaria_data
+           )
+
+```
+
+```{r}
+
+f_livestock = lclu_livestock ~ 1 +
+         
+           (1|iddist) +
+             
+         lclu_livestock_lag +
+         
+         prop_migration +
+         protected_area_total +
+         lclu_natural_water
+
+
+  
+m_livestock<-
+  lmer(formula = f_livestock,
+         
+       data = malaria_data
+           )
 ```
 
