@@ -201,7 +201,7 @@ malaria_data <-
      pop_landscan = round(pop_landscan),
      malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
      iddist = as.factor(iddist),
-     year = as.factor(year),
+     year = as.numeric(year),
      
      tmedia = (tmmx_dist+tmmn_dist)/2,
      trange = tmmx_dist-tmmn_dist,
@@ -294,310 +294,189 @@ m_ya<-
 summ(m_ya, exp = T, confint = T)
 ```
 
-### all lclu variables + mining (mapbioma)
-```{r}
-m_yb<-
-  glmer.nb(malaria_cases ~ 1 + 
-             
-             (1|iddist) + (1|year) +
-             
-             offset(log(pop_landscan)) +
-             
-              deforest_cat_lag +
-             
-              lst_dist_lag +
-              prep_dist_lag +
-              lclu_natural_water_lag +
-             
-              area_oil_km2 +
-              protected_area_total +
-             prop_area_ethnicity +
-             
-              edu_prop_lag+
-              wi_prop_lag +
-             
-              evi_dist_lag +
-             
-              spei_06_dist_lag+
-             
-
-              lclu_urban_lag +
-              lclu_agromosaic_lag +
-              lclu_agriculture_lag +
-             lclu_livestock_lag +
-             lclu_mining_lag +
-             areakm2_logging_cum_lag +
-            
-             
-              prop_migration_lag +
-              prop_urbanization_lag,
-             
-           data = malaria_data,
-           
-           verbose = F
-           )
-
-
-summ(m_yb, exp = T, confint = T)
-```
-
-## Modelling exposition
-
-```{r}
-parents(x = dag, v = "deforestation 0")
-
-f_deforest = deforest_cat ~ 1 + (1|year) + (1|iddist) +
-          trange_lag + prep_dist_lag + lclu_natural_water_lag +
-          area_oil_km2 +protected_area_total +prop_area_ethnicity +
-          edu_prop_lag +wi_prop_lag +evi_dist_lag +
-          spei_12_dist_lag +lclu_urban_lag +lclu_agromosaic_lag +
-          total_miningkm2_lag +areakm2_logging_cum_lag +lclu_oilpalm_lag +
-          lclu_livestock_lag + prop_migration_lag +prop_urbanization_lag
-
-m_deforest<-
-  glmer(formula = f_deforest,
-             
-           data = malaria_data,
-       
-       family = binomial,
-           
-           verbose = F
-           )
-
-
-
-```
-
-## Modelling confusor 
+## Modelling confusor (1) -- formulas
 
 ```{r}
 parents(x = dag, v = "river level 1")
 
-f_river = lclu_natural_water ~ 1 + (1|iddist) + (1|year) +
-  
-  lclu_natural_water_lag +
-  deforest_cat_lag +
-  spei_06_dist+ 
-  prep_dist
+f_river = lclu_natural_water ~ 1 + lclu_natural_water_lag + deforest_cat_lag + spei_06_dist+ prep_dist
 
-m_riverlevel<-
-  lmer(formula = f_river,
-       
-       data = malaria_data
-           )
-
-
-```
-
-```{r}
 parents(x = dag, v = "land cover 1")
 
-f_evi = evi_dist ~ 1 + 
-  
-  (1|iddist) + (1|year) +
-  
-  deforest_cat_lag +
-  spei_06_dist_lag +
-  spei_06_dist +
-  evi_dist_lag +
-  areakm2_logging_cum_lag +
-  area_oil_km2 +
-  prep_dist_lag +
-  prep_dist +
-  protected_area_total
-         
-         
-  
-m_evi<-
-  lmer(formula = f_evi,
-         
-       data = malaria_data
-           )
-```
+f_evi = evi_dist ~ 1 + deforest_cat_lag +spei_06_dist_lag +spei_06_dist +evi_dist_lag + areakm2_logging_cum_lag + area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
 
-```{r}
 parents(x = dag, v = "temp 1")
 
-f_temp = lst_dist ~ 1 +
-         
-          (1|year) + (1|iddist) +
-             
-         lst_dist_lag +
-         deforest_cat_lag
+f_temp = lst_dist ~ 1 + lst_dist_lag + deforest_cat_lag
 
-m_temp<-
-  lmer(formula = f_temp,
-         
-       data = malaria_data
-           )
-```
-
-```{r}
 parents(x = dag, v = "drought 1")
 
-f_dr = spei_06_dist ~ 1 +
-         
-           (1|year) +(1|iddist) +
-             
-         spei_06_dist_lag +
-         prep_dist +
-         lst_dist +
-         deforest_cat_lag
+f_dr = spei_06_dist ~ 1 + spei_06_dist_lag + prep_dist + lst_dist + deforest_cat_lag
 
-
-m_dr<-
-  lmer(formula = f_dr,
-         
-       data = malaria_data
-           )
-
-```
-
-```{r}
 parents(x = dag, v = "precipitation 1")
 
-f_prep = prep_dist ~ 1 +
-         
-           (1|year) +(1|iddist) +
-             
-         prep_dist_lag +
-         
-         deforest_cat_lag
+f_prep = prep_dist ~ 1 + prep_dist_lag +  deforest_cat_lag
 
-
-m_prep<-
-  lmer(formula = f_prep,
-         
-       data = malaria_data
-           )
-
-```
-
-```{r}
-parents(x = dag, v = "migration 1")
-
-f_mig = prop_migration ~ 1 +
-             
-         prop_migration_lag
-
-m_mig<-
-  glm(formula = f_mig,
-         
-       data = malaria_data
-           )
-
-```
-
-
-```{r}
 parents(x = dag, v = "land use 1 - urbanization")
 
-f_human = lclu_urban ~ 1 +
-  
-  (1|iddist) +
-  deforest_cat_lag +
-  lclu_urban_lag +
-  prop_migration +
-  protected_area_total
-  
+f_human = lclu_urban ~ 1 + deforest_cat_lag + lclu_urban_lag + prop_migration + protected_area_total
 
-
-m_humanset<- 
-  lmer(formula = f_human,
-         
-       data = malaria_data
-           )
-
-
-```
-
-```{r}
 parents(x = dag, v = "land use 1 - agriculure")
 
 f_agromosaic = 
-  lclu_agromosaic ~ 1 +
-  
-  (1|iddist) +
-  
-  deforest_cat_lag +
-  lclu_agromosaic_lag +
-  prop_migration +
-  protected_area_total +
-  lclu_natural_water
-  
-  
-m_agromosaic<-
-  lmer(formula = f_agro,
-         
-       data = malaria_data
-           )
+  lclu_agromosaic ~ 1 + deforest_cat_lag + lclu_agromosaic_lag + prop_migration + protected_area_total + lclu_natural_water
 
-
-```
-
-```{r}
 parents(x = dag, v = "land use 1 - livestock")
 
 f_livestock = 
-  lclu_livestock ~ 1 +
-  
-  (1|iddist) +
-  
-  deforest_cat_lag +
-  lclu_livestock_lag +
-  prop_migration +
-  protected_area_total
-  
-  
-m_livestock<-
-  lmer(formula = f_agro,
-         
-       data = malaria_data
-           )
+  lclu_livestock ~ 1 + deforest_cat_lag + lclu_livestock_lag + prop_migration + protected_area_total
 
-```
-
-```{r}
 parents(x = dag, v = "land use 1 - agriculure")
 
 f_agriculture = 
-  lclu_agriculture ~ 1 +
-  
-  (1|iddist) +
-  
-  deforest_cat_lag +
-  lclu_agriculture_lag +
-  prop_migration +
-  protected_area_total +
-  lclu_natural_water
-  
-  
-m_agriculture<-
-  lmer(formula = f_agro,
-         
-       data = malaria_data
-           )
+  lclu_agriculture ~ 1 + deforest_cat_lag + lclu_agriculture_lag + prop_migration + protected_area_total + lclu_natural_water
 
-```
-
-```{r}
 parents(x = dag, v = "migration 1")
 
-f_migration = prop_migration ~ 1 +
-             
-         prop_migration_lag +
-         wi_prop +
-         deforest_cat_lag
-  
-
-
-m_migration<-
-  glm(formula = f_migration,
-         
-       data = malaria_data
-           )
-
-jtools::summ(m_migration, exp = T, confint = T)
+f_migration = prop_migration ~ 1 + prop_migration_lag + wi_prop + deforest_cat_lag
 ```
 
+# ## Modelling confusor (1) -- interated L
+
+```{r}
+year_seq <- unique(malaria_data$year)
+sim_data_a1 <- list()  # escenario: siempre con deforestación (A=1)
+sim_data_a0 <- list()  # escenario: nunca con deforestación (A=0)
+
+list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
+               f_human, f_agromosaic, f_livestock,
+               f_agriculture, f_migration)
+
+for (i in year_seq) {
+  data <- malaria_data %>% filter(year == i)
+  
+  # Si no es el primer año, unir simulaciones del año anterior para CADA escenario
+  if (i > min(as.numeric(as.character(year_seq)))) {
+    # Para escenario A=1
+    data_prev_a1 <- sim_data_a1[[as.character(i - 1)]] %>% 
+      select(iddist, ends_with("_sim_a1"))
+    
+    data_a1 <- left_join(data, data_prev_a1, by = "iddist")
+    
+    # Para escenario A=0
+    data_prev_a0 <- sim_data_a0[[as.character(i - 1)]] %>% 
+      select(iddist, ends_with("_sim_a0"))
+    
+    data_a0 <- left_join(data, data_prev_a0, by = "iddist")
+  } else {
+    # Primer año: usar data original
+    data_a1 <- data
+    data_a0 <- data
+  }
+  
+  # Fijar tratamiento en cada escenario
+  data_a1 <- data_a1 %>% mutate(deforest_cat_lag = 1)
+  data_a0 <- data_a0 %>% mutate(deforest_cat_lag = 0)
+  
+  # Simular confundidores para ambos escenarios
+  for (f in list_conf) {
+    conf_name <- all.vars(f)[1]
+    
+    # Variables que NO deben actualizarse
+    no_update_vars <- c("deforest_cat_lag", "pop_landscan", "malaria_cases", 
+                        "total_miningkm2_lag", "area_oil_km2",
+                        "protected_area_total", "prop_area_ethnicity",
+                        "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                        "edu_prop_lag", "wi_prop_lag")
+    
+    # ===== ESCENARIO A=1 =====
+    f_a1 <- f  # copia de la fórmula
+    var_name_a1 <- paste0(conf_name, "_sim_a1")
+    
+    if (i > min(as.numeric(as.character(year_seq)))) {
+      outcome <- all.vars(f_a1)[1]
+      predictors <- all.vars(f_a1)[-1]
+      predictors_updated <- if_else(
+        predictors %in% no_update_vars,
+        predictors,
+        gsub("_lag", "_sim_a1", predictors)
+      )
+      f_a1 <- as.formula(paste(outcome, "~", paste(predictors_updated, collapse = " + ")))
+    }
+    
+    m_a1 <- glm(formula = f_a1, data = data_a1)
+    mu_a1 <- predict(m_a1, newdata = data_a1)
+    sigma_a1 <- sigma(m_a1)
+    data_a1[[var_name_a1]] <- rnorm(nrow(data_a1), mu_a1, sigma_a1)
+    
+    # ===== ESCENARIO A=0 =====
+    f_a0 <- f  # copia de la fórmula
+    var_name_a0 <- paste0(conf_name, "_sim_a0")
+    
+    if (i > min(as.numeric(as.character(year_seq)))) {
+      outcome <- all.vars(f_a0)[1]
+      predictors <- all.vars(f_a0)[-1]
+      predictors_updated <- if_else(
+        predictors %in% no_update_vars,
+        predictors,
+        gsub("_lag", "_sim_a0", predictors)
+      )
+      f_a0 <- as.formula(paste(outcome, "~", paste(predictors_updated, collapse = " + ")))
+    }
+    
+    m_a0 <- glm(formula = f_a0, data = data_a0)
+    mu_a0 <- predict(m_a0, newdata = data_a0)
+    sigma_a0 <- sigma(m_a0)
+    data_a0[[var_name_a0]] <- rnorm(nrow(data_a0), mu_a0, sigma_a0)
+  }
+  
+  # Guardar ambos escenarios
+  sim_data_a1[[as.character(i)]] <- data_a1
+  sim_data_a0[[as.character(i)]] <- data_a0
+}
+
+```
+
+# contrafactual data for a = 1
+```{r}
+simulated_data_a1<-
+ bind_rows(sim_data_a1) %>%
+  select(year,iddist,pop_landscan,malaria_cases,deforest_cat_lag,
+         ends_with("_sim_a1"),
+         area_oil_km2,protected_area_total,prop_area_ethnicity,
+         total_miningkm2_lag,areakm2_logging_cum_lag,prop_urbanization_lag,edu_prop_lag,wi_prop_lag
+         ) %>% 
+  
+  rename_with(~ gsub("_sim_a1", "_lag", .x), ends_with("_sim_a1"))
+```
+
+# contrafactual data for a = 0
+```{r}
+simulated_data_a0<-
+ bind_rows(sim_data_a0) %>%
+  select(year,iddist,pop_landscan,malaria_cases,deforest_cat_lag,
+         ends_with("_sim_a0"),
+         area_oil_km2,protected_area_total,prop_area_ethnicity,
+         total_miningkm2_lag,areakm2_logging_cum_lag,prop_urbanization_lag,edu_prop_lag,wi_prop_lag
+         ) %>% 
+  
+  rename_with(~ gsub("_sim_a0", "_lag", .x), ends_with("_sim_a0"))
+
+```
+
+## test: predict Y
+```{r}
+pred_y_a1 = predict(m_ya, newdata = simulated_data_a1, type = "response")
+
+pred_y_a0 = predict(m_ya, newdata = simulated_data_a0, type = "response")
+```
+
+
+```{r}
+mean(pred_y_a1)-mean(pred_y_a0)
+
+mean(pred_y_a1)/mean(pred_y_a0)
+```
+
+## REVISAR CONTEOS O TASAS?
 
