@@ -289,9 +289,6 @@ m_ya<-
            
            verbose = F
            )
-
-
-summ(m_ya, exp = T, confint = T)
 ```
 
 ## Modelling confusor (1) -- formulas
@@ -441,26 +438,48 @@ for (i in year_seq) {
 ```{r}
 simulated_data_a1<-
  bind_rows(sim_data_a1) %>%
-  select(year,iddist,pop_landscan,malaria_cases,deforest_cat_lag,
+  group_by(iddist) %>%
+  arrange(year) %>%
+  select(year, iddist, pop_landscan, malaria_cases, deforest_cat_lag,
          ends_with("_sim_a1"),
-         area_oil_km2,protected_area_total,prop_area_ethnicity,
-         total_miningkm2_lag,areakm2_logging_cum_lag,prop_urbanization_lag,edu_prop_lag,wi_prop_lag
-         ) %>% 
+         area_oil_km2, protected_area_total, prop_area_ethnicity,
+         total_miningkm2_lag, areakm2_logging_cum_lag, prop_urbanization_lag, 
+         edu_prop_lag, wi_prop_lag) %>% 
   
-  rename_with(~ gsub("_sim_a1", "_lag", .x), ends_with("_sim_a1"))
+  mutate(
+    across(.cols = ends_with("_sim_a1"), 
+           .fns = ~coalesce(lag(.x), .x), 
+           .names = "{.col}_lagged")
+  ) %>%
+  ungroup() %>% 
+  
+  select(-ends_with("_sim_a1")) %>%
+  
+  rename_with(~ gsub("_sim_a1_lagged", "_lag", .x), ends_with("_sim_a1_lagged"))
 ```
 
 # contrafactual data for a = 0
 ```{r}
 simulated_data_a0<-
  bind_rows(sim_data_a0) %>%
-  select(year,iddist,pop_landscan,malaria_cases,deforest_cat_lag,
+  group_by(iddist) %>%
+  arrange(year) %>%
+  select(year, iddist, pop_landscan, malaria_cases, deforest_cat_lag,
          ends_with("_sim_a0"),
-         area_oil_km2,protected_area_total,prop_area_ethnicity,
-         total_miningkm2_lag,areakm2_logging_cum_lag,prop_urbanization_lag,edu_prop_lag,wi_prop_lag
-         ) %>% 
+         area_oil_km2, protected_area_total, prop_area_ethnicity,
+         total_miningkm2_lag, areakm2_logging_cum_lag, prop_urbanization_lag, 
+         edu_prop_lag, wi_prop_lag) %>% 
   
-  rename_with(~ gsub("_sim_a0", "_lag", .x), ends_with("_sim_a0"))
+  mutate(
+    across(.cols = ends_with("_sim_a0"), 
+           .fns = ~coalesce(lag(.x), .x), 
+           .names = "{.col}_lagged")
+  ) %>%
+  ungroup() %>% 
+  
+  select(-ends_with("_sim_a1")) %>%
+  
+  rename_with(~ gsub("_sim_a0_lagged", "_lag", .x), ends_with("_sim_a0_lagged"))
 
 ```
 
@@ -478,5 +497,133 @@ mean(pred_y_a1)-mean(pred_y_a0)
 mean(pred_y_a1)/mean(pred_y_a0)
 ```
 
-## REVISAR CONTEOS O TASAS?
+## revisar IC CON MONTECARLO -- BOOSTRAP NO SIRVE AQUI???
+
+```{r}
+# Configuración inicial
+MC <- 1000
+set.seed(123)
+
+# Variables estáticas
+no_update_vars <- c("deforest_cat_lag", "pop_landscan", "malaria_cases", 
+                    "total_miningkm2_lag", "area_oil_km2",
+                    "protected_area_total", "prop_area_ethnicity",
+                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                    "edu_prop_lag", "wi_prop_lag")
+
+# Fórmulas de confundidores
+list_conf <- list(f_river, f_evi, f_temp, f_dr, f_prep,
+                  f_human, f_agromosaic, f_livestock,
+                  f_agriculture, f_migration)
+
+year_seq <- sort(unique(malaria_data$year))
+
+# Pre-calcular nombres de confundidores
+conf_names <- sapply(list_conf, function(f) all.vars(f)[1])
+
+# Función para actualizar predictores en fórmula
+update_formula_predictors <- function(formula, suffix, no_update) {
+  outcome <- all.vars(formula)[1]
+  predictors <- all.vars(formula)[-1]
+  predictors_updated <- ifelse(
+    predictors %in% no_update,
+    predictors,
+    gsub("_lag", suffix, predictors)
+  )
+  as.formula(paste(outcome, "~", paste(predictors_updated, collapse = " + ")))
+}
+
+# Función para simular confundidor
+simulate_confounder <- function(data, formula, conf_name, suffix, is_first_year, no_update) {
+  var_name <- paste0(conf_name, suffix)
+  
+  # Actualizar fórmula si no es primer año
+  f_use <- if (!is_first_year) {
+    update_formula_predictors(formula, suffix, no_update)
+  } else {
+    formula
+  }
+  
+  # Ajustar modelo
+  m <- glm(f_use, data = data, 
+           control = glm.control(maxit = 100, epsilon = 1e-6))
+  
+  # Simular valores
+  mu <- predict(m, newdata = data)
+  sigma <- sigma(m)
+  data[[var_name]] <- rnorm(nrow(data), mu, sigma)
+  
+  data
+}
+
+# Almacenamiento de resultados
+results_a1 <- vector("list", MC)
+results_a0 <- vector("list", MC)
+
+# Loop principal de Monte Carlo
+for (mc in 1:MC) {
+  if (mc %% 50 == 0) cat("MC iteration:", mc, "/", MC, "\n")
+  
+  sim_data_a1 <- vector("list", length(year_seq))
+  sim_data_a0 <- vector("list", length(year_seq))
+  names(sim_data_a1) <- as.character(year_seq)
+  names(sim_data_a0) <- as.character(year_seq)
+  
+  for (idx in seq_along(year_seq)) {
+    i <- year_seq[idx]
+    data <- malaria_data %>% filter(year == i)
+    
+    is_first_year <- (i == min(year_seq))
+    
+    # Unir datos del año anterior si corresponde
+    if (!is_first_year) {
+      prev_year <- as.character(year_seq[idx - 1])
+      
+      data_prev_a1 <- sim_data_a1[[prev_year]] %>% 
+        select(iddist, ends_with("_sim_a1"))
+      data_prev_a0 <- sim_data_a0[[prev_year]] %>% 
+        select(iddist, ends_with("_sim_a0"))
+      
+      data_a1 <- left_join(data, data_prev_a1, by = "iddist")
+      data_a0 <- left_join(data, data_prev_a0, by = "iddist")
+    } else {
+      data_a1 <- data
+      data_a0 <- data
+    }
+    
+    # Fijar tratamiento
+    data_a1$deforest_cat_lag <- 1
+    data_a0$deforest_cat_lag <- 0
+    
+    # Simular cada confundidor
+    for (j in seq_along(list_conf)) {
+      data_a1 <- simulate_confounder(
+        data_a1, list_conf[[j]], conf_names[j], 
+        "_sim_a1", is_first_year, no_update_vars
+      )
+      
+      data_a0 <- simulate_confounder(
+        data_a0, list_conf[[j]], conf_names[j], 
+        "_sim_a0", is_first_year, no_update_vars
+      )
+    }
+    
+    # Guardar simulaciones del año
+    sim_data_a1[[as.character(i)]] <- data_a1
+    sim_data_a0[[as.character(i)]] <- data_a0
+  }
+  
+  # Guardar resultados de esta iteración MC
+  results_a1[[mc]] <- sim_data_a1
+  results_a0[[mc]] <- sim_data_a0
+}
+
+# Opcional: Combinar todos los años en un solo dataframe por iteración MC
+combined_results_a1 <- lapply(results_a1, function(x) bind_rows(x))
+combined_results_a0 <- lapply(results_a0, function(x) bind_rows(x))
+
+cat("Simulación completada. Total iteraciones:", MC, "\n")
+
+```
+
 
