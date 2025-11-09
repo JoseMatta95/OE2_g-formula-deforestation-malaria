@@ -15,8 +15,21 @@ library(lme4)
 library(sf)
 library(jtools)
 library(dagitty)
+library(innovar)
+
+source("./functions.R")
+
+data("Peru")
+distritos<- 
+  Peru %>% filter(dep=="LORETO") %>% 
+  select(ubigeo,geometry) %>% 
+  rename(iddist = ubigeo) %>% 
+  mutate(
+    iddist = as.integer(iddist)
+  )
 ```
 
+# DAG
 ```{r}
 dag<-
   dagitty('dag {
@@ -200,7 +213,7 @@ malaria_data <-
     
      pop_landscan = round(pop_landscan),
      malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
-     iddist = as.factor(iddist),
+     iddist = (iddist),
      year = as.numeric(year),
      
      tmedia = (tmmx_dist+tmmn_dist)/2,
@@ -226,7 +239,7 @@ malaria_data <-
 
   ) %>% 
   filter(
-    year%in% c(2010:2020)
+    year%in% c(2012:2020)
   ) %>% 
   ungroup() %>% 
   select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
@@ -238,11 +251,21 @@ malaria_data <-
   ) 
 ```
 
+```{r}
+malaria_sf <- malaria_data %>%
+  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+```
+
+```{r}
+malaria_data <- calc_spillover_optimized(malaria_sf, radio_km = 2)
+```
+
 # G- formula
 
 ## Modelling Outcome
 
-### all lclu variables + mining (raisg)
+## all lclu variables + mining (raisg)
 ```{r}
 
 f_y = malaria_cases ~ 1 + 
@@ -252,6 +275,7 @@ f_y = malaria_cases ~ 1 +
              offset(log(pop_landscan)) +
              
               deforest_cat_lag +
+              prop_neighbors_deforested + 
              
               lst_dist_lag +
               prep_dist_lag +
@@ -271,8 +295,8 @@ f_y = malaria_cases ~ 1 +
 
               lclu_urban_lag +
               lclu_agromosaic_lag +
-              lclu_agriculture_lag +
-             lclu_livestock_lag +
+              #lclu_agriculture_lag +
+             #lclu_livestock_lag +
              total_miningkm2_lag +
              areakm2_logging_cum_lag +
             
@@ -286,10 +310,13 @@ m_ya<-
   glmer.nb(formula = f_y,
              
            data = malaria_data,
+           control = glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5)),
            
            verbose = F
            )
 ```
+
+# 2. Point estimation g-formula
 
 ## Modelling confusor (1) -- formulas
 
@@ -338,7 +365,7 @@ parents(x = dag, v = "migration 1")
 f_migration = prop_migration ~ 1 + prop_migration_lag + wi_prop + deforest_cat_lag
 ```
 
-# ## Modelling confusor (1) -- interated L
+## Modelling confusor (2) -- interated L
 
 ```{r}
 year_seq <- unique(malaria_data$year)
@@ -380,11 +407,12 @@ for (i in year_seq) {
     conf_name <- all.vars(f)[1]
     
     # Variables que NO deben actualizarse
-    no_update_vars <- c("deforest_cat_lag", "pop_landscan", "malaria_cases", 
-                        "total_miningkm2_lag", "area_oil_km2",
-                        "protected_area_total", "prop_area_ethnicity",
-                        "areakm2_logging_cum_lag", "prop_urbanization_lag", 
-                        "edu_prop_lag", "wi_prop_lag")
+    no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
+                    "pop_landscan", "malaria_cases", 
+                    "total_miningkm2_lag", "area_oil_km2",
+                    "protected_area_total", "prop_area_ethnicity",
+                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                    "edu_prop_lag", "wi_prop_lag")
     
     # ===== ESCENARIO A=1 =====
     f_a1 <- f  # copia de la fórmula
@@ -434,7 +462,7 @@ for (i in year_seq) {
 
 ```
 
-# contrafactual data for a = 1
+## Contrafactual data for a = 1
 ```{r}
 simulated_data_a1<-
  bind_rows(sim_data_a1) %>%
@@ -458,7 +486,7 @@ simulated_data_a1<-
   rename_with(~ gsub("_sim_a1_lagged", "_lag", .x), ends_with("_sim_a1_lagged"))
 ```
 
-# contrafactual data for a = 0
+## Contrafactual data for a = 0
 ```{r}
 simulated_data_a0<-
  bind_rows(sim_data_a0) %>%
@@ -477,37 +505,42 @@ simulated_data_a0<-
   ) %>%
   ungroup() %>% 
   
-  select(-ends_with("_sim_a1")) %>%
+  select(-ends_with("_sim_a0")) %>%
   
   rename_with(~ gsub("_sim_a0_lagged", "_lag", .x), ends_with("_sim_a0_lagged"))
 
 ```
 
-## test: predict Y
+## Test: predict Y
 ```{r}
 pred_y_a1 = predict(m_ya, newdata = simulated_data_a1, type = "response")
 
 pred_y_a0 = predict(m_ya, newdata = simulated_data_a0, type = "response")
 ```
 
-
+## Test: RD and RR
 ```{r}
 mean(pred_y_a1)-mean(pred_y_a0)
 
 mean(pred_y_a1)/mean(pred_y_a0)
 ```
 
-## revisar IC CON MONTECARLO -- BOOSTRAP NO SIRVE AQUI???
+# 3. Boostrap for g-formula
 
-## BOOSTRAP PARAMETRICO - MONTECARLO SIMULATION
+## Boostrap NP - MonteCarlo simulation
 
 ```{r}
-# Número de iteraciones Monte Carlo
-MC <- 1000
-set.seed(123)
+# ========== PREPARACIÓN ==========
+# Guardar la data original completa
+malaria_data_full <- malaria_data
+
+# Extraer filas usadas por m_ya
+rows_used <- as.numeric(rownames(model.frame(m_ya)))
+malaria_data <- malaria_data[rows_used, ]
 
 # Variables que NO se actualizan
-no_update_vars <- c("deforest_cat_lag", "pop_landscan", "malaria_cases", 
+no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
+                    "pop_landscan", "malaria_cases", 
                     "total_miningkm2_lag", "area_oil_km2",
                     "protected_area_total", "prop_area_ethnicity",
                     "areakm2_logging_cum_lag", "prop_urbanization_lag", 
@@ -519,80 +552,152 @@ list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
                f_agriculture, f_migration)
 
 # Secuencia de años
-year_seq <- sort(unique(malaria_data$year))
+year_seq <- sort(unique(malaria_data_full$year))
 
-for (mc in 1:MC) {
-  if (mc %% 50 == 0) cat("MC iteration:", mc, "\n")
-  
-  # Listas para almacenar simulaciones por año
-  sim_data_a1 <- list()
-  sim_data_a0 <- list()
-  
-  for (i in year_seq) {
-    data <- malaria_data %>% filter(year == i)
-    
-    # Si no es el primer año, unir simulaciones del año anterior
-    if (i > min(year_seq)) {
-      data_prev_a1 <- sim_data_a1[[as.character(i - 1)]] %>% 
-        select(iddist, ends_with("_sim_a1"))
-      data_prev_a0 <- sim_data_a0[[as.character(i - 1)]] %>% 
-        select(iddist, ends_with("_sim_a0"))
-      
-      data_a1 <- left_join(data, data_prev_a1, by = "iddist")
-      data_a0 <- left_join(data, data_prev_a0, by = "iddist")
-    } else {
-      data_a1 <- data
-      data_a0 <- data
-    }
-    
-    # Fijar tratamiento
-    data_a1 <- data_a1 %>% mutate(deforest_cat_lag = 1)
-    data_a0 <- data_a0 %>% mutate(deforest_cat_lag = 0)
-    
-    # Simular confundores
-    for (f in list_conf) {
-      conf_name <- all.vars(f)[1]
-      
-      # ===== Escenario A=1 =====
-      var_name_a1 <- paste0(conf_name, "_sim_a1")
-      f_a1 <- f
-      if (i > min(year_seq)) {
-        outcome <- all.vars(f_a1)[1]
-        predictors <- all.vars(f_a1)[-1]
-        predictors_updated <- ifelse(predictors %in% no_update_vars,
-                                     predictors,
-                                     gsub("_lag", "_sim_a1", predictors))
-        f_a1 <- as.formula(paste(outcome, "~", paste(predictors_updated, collapse = " + ")))
-      }
-      m_a1 <- glm(f_a1, data = data_a1, control = glm.control(maxit = 100, epsilon = 1e-6))
-      mu_a1 <- predict(m_a1, newdata = data_a1)
-      sigma_a1 <- sigma(m_a1)
-      data_a1[[var_name_a1]] <- rnorm(nrow(data_a1), mu_a1, sigma_a1)
-      
-      # ===== Escenario A=0 =====
-      var_name_a0 <- paste0(conf_name, "_sim_a0")
-      f_a0 <- f
-      if (i > min(year_seq)) {
-        outcome <- all.vars(f_a0)[1]
-        predictors <- all.vars(f_a0)[-1]
-        predictors_updated <- ifelse(predictors %in% no_update_vars,
-                                     predictors,
-                                     gsub("_lag", "_sim_a0", predictors))
-        f_a0 <- as.formula(paste(outcome, "~", paste(predictors_updated, collapse = " + ")))
-      }
-      m_a0 <- glm(f_a0, data = data_a0, control = glm.control(maxit = 100, epsilon = 1e-6))
-      mu_a0 <- predict(m_a0, newdata = data_a0)
-      sigma_a0 <- sigma(m_a0)
-      data_a0[[var_name_a0]] <- rnorm(nrow(data_a0), mu_a0, sigma_a0)
-    }
-    
-    # Guardar simulaciones del año en la lista
-    sim_data_a1[[as.character(i)]] <- data_a1
-    sim_data_a0[[as.character(i)]] <- data_a0
-  }
-}
+# Identificar distritos con casos (para forzar su inclusión en MC)
+distritos_con_casos <- malaria_data_full %>%
+  filter(malaria_cases > 0) %>%
+  pull(iddist) %>%
+  unique()
 
+cat("Distritos con casos:", length(distritos_con_casos), "de", 
+    length(unique(malaria_data_full$iddist)), "\n\n")
 
 ```
 
+##  EJECUTAR BOOTSTRAP
+```{r}
+set.seed(123)
+R <- 999  # Número de iteraciones (cambiar a 1000 para análisis final)
+
+# Ejecutar bootstrap
+boot_results <- lapply(1:R, function(i) {
+  if (i %% 10 == 0) cat("Iteración:", i, "\n")
+  bootstrap_hybrid_gformula(i)
+})
+
+# Convertir a matriz
+boot_matrix <- do.call(rbind, boot_results)
+```
+
+## Results boostrap
+```{r}
+# ========== RESULTADOS ==========
+
+cat("\n=== RESULTADOS BOOTSTRAP HÍBRIDO ===\n\n")
+
+# Filtrar NAs
+valid_results <- !is.na(boot_matrix[, 1])
+cat("Iteraciones exitosas:", sum(valid_results), "de", R, "\n\n")
+
+# Intervalos de confianza (percentil)
+ci_diff <- quantile(boot_matrix[, 1], c(0.025, 0.975), na.rm = TRUE)
+ci_ratio <- quantile(boot_matrix[, 2], c(0.025, 0.975), na.rm = TRUE)
+
+cat("Diferencia de riesgos:\n")
+cat("  Mediana:", round(median(boot_matrix[, 1], na.rm = TRUE), 4), "\n")
+cat("  IC 95%: [", round(ci_diff[1], 4), ",", round(ci_diff[2], 4), "]\n\n")
+
+cat("Razón de riesgos:\n")
+cat("  Mediana:", round(median(boot_matrix[, 2], na.rm = TRUE), 4), "\n")
+cat("  IC 95%: [", round(ci_ratio[1], 4), ",", round(ci_ratio[2], 4), "]\n\n")
+
+# Guardar resultados
+boot_results_df <- tibble(
+  iteration = 1:R,
+  effect_diff = boot_matrix[, 1],
+  effect_ratio = boot_matrix[, 2],
+  successful = valid_results
+)
+```
+
+# 4. Validation
+
+```{r}
+year_seq <- sort(unique(malaria_data_full$year))
+```
+
+```{r}
+validation_results <- validation_natural_course()
+```
+
+```{r}
+# ========== ANÁLISIS DE RESULTADOS ==========
+
+cat("\n=== RESULTADOS DE VALIDACIÓN ===\n\n")
+
+# 1. Estadísticas generales
+cat("1. ESTADÍSTICAS GENERALES:\n")
+cat("   Observaciones totales:", nrow(validation_results), "\n")
+cat("   Casos observados (promedio):", round(mean(validation_results$observed, na.rm = TRUE), 2), "\n")
+cat("   Casos predichos (promedio):", round(mean(validation_results$predicted, na.rm = TRUE), 2), "\n")
+cat("   Diferencia promedio:", round(mean(validation_results$observed - validation_results$predicted, na.rm = TRUE), 2), "\n\n")
+
+# 2. Correlación general
+cor_general <- cor(validation_results$observed, validation_results$predicted, use = "complete.obs")
+cat("2. CORRELACIÓN GENERAL:\n")
+cat("   Correlación observado vs predicho:", round(cor_general, 4), "\n")
+if (cor_general > 0.80) {
+  cat("   ✓ EXCELENTE: Correlación > 0.80\n")
+} else if (cor_general > 0.60) {
+  cat("   ⚠ ACEPTABLE: Correlación entre 0.60-0.80\n")
+} else {
+  cat("   ✗ PROBLEMA: Correlación < 0.60 - Modelo mal especificado\n")
+}
+cat("\n")
+
+# 3. RMSE
+rmse_general <- sqrt(mean((validation_results$observed - validation_results$predicted)^2, na.rm = TRUE))
+cat("3. ERROR CUADRÁTICO MEDIO (RMSE):\n")
+cat("   RMSE:", round(rmse_general, 4), "\n")
+cat("   RMSE relativo:", round(rmse_general / mean(validation_results$observed, na.rm = TRUE), 4), "\n\n")
+
+# 4. Análisis por año
+cat("4. ANÁLISIS POR AÑO:\n")
+validation_by_year <- validation_results %>%
+  group_by(year) %>%
+  summarize(
+    n_obs = n(),
+    mean_observed = mean(observed, na.rm = TRUE),
+    mean_predicted = mean(predicted, na.rm = TRUE),
+    diff = mean(observed - predicted, na.rm = TRUE),
+    correlation = cor(observed, predicted, use = "complete.obs"),
+    rmse = sqrt(mean((observed - predicted)^2, na.rm = TRUE)),
+    .groups = "drop"
+  )
+
+print(validation_by_year)
+cat("\n")
+
+# 5. Análisis por distrito (primeros 10)
+cat("5. ANÁLISIS POR DISTRITO (primeros 10):\n")
+validation_by_district <- validation_results %>%
+  group_by(iddist) %>%
+  summarize(
+    n_years = n(),
+    mean_observed = mean(observed, na.rm = TRUE),
+    mean_predicted = mean(predicted, na.rm = TRUE),
+    correlation = cor(observed, predicted, use = "complete.obs"),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(abs(mean_observed - mean_predicted))) %>%
+  head(10)
+
+print(validation_by_district)
+cat("\n")
+
+# 6. Resumen final
+cat("=== RESUMEN FINAL ===\n\n")
+cat("Modelo m_ya", ifelse(cor_general > 0.80, "APROBADO", "NECESITA REVISIÓN"), "\n")
+cat("El modelo", ifelse(cor_general > 0.80, "SÍ", "NO"), 
+    "reproduce adecuadamente el curso natural de los datos.\n")
+
+if (cor_general > 0.80) {
+  cat("\n✓ Puedes confiar en las predicciones contrafactuales del bootstrap.\n")
+} else {
+  cat("\n⚠ Considera revisar la especificación del modelo antes de interpretar\n")
+  cat("  los resultados del bootstrap.\n")
+}
+
+```
 
