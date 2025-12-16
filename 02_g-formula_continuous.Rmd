@@ -1,0 +1,527 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-09-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, message=F, warning=F}
+library(tidyverse)
+library(janitor)
+library(lme4)
+library(sf)
+library(jtools)
+library(dagitty)
+library(innovar)
+
+source("./functions.R")
+
+data("Peru")
+distritos<- 
+  Peru %>% filter(dep=="LORETO") %>% 
+  #select(ubigeo,geometry) %>% 
+  rename(iddist = ubigeo) %>% 
+  mutate(
+    iddist = as.integer(iddist)
+  )
+```
+
+# Data
+```{r}
+malaria_data <- read.csv("./Data/final_malaria_data.csv")
+```
+
+# P. Vivax
+
+```{r}
+malaria_data_v <- 
+  read.csv("./Data/malaria_deforest_data_v.csv") %>% 
+  
+  rename(
+    deforest_cat = deforest_cum_cat
+  ) %>% 
+  
+  group_by(iddist) %>% 
+  mutate(
+    
+     pop_landscan = round(pop_landscan),
+     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
+     iddist = (iddist),
+     year = as.numeric(year),
+     
+     tmedia = (tmmx_dist+tmmn_dist)/2,
+     trange = tmmx_dist-tmmn_dist,
+     
+     #Exposure and Outcome
+     deforest_km2_lag = lag(deforest_km2),
+     deforest_cat_lag = (lag(deforest_cat)),
+     malaria_cases_lag = lag(malaria_cases),
+     
+     #M1
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     # M2 y M3
+     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
+                      spei_06_dist:spei_24_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     
+     # L covariates
+     across(.cols =c(prep_dist,prep_dist_chrips,
+                     lclu_urban:prop_urbanization), 
+            .fns = ~lag(.x), .names = "{.col}_lag")
+
+  ) %>% 
+  filter(
+    year%in% c(2012:2020)
+  ) %>% 
+  ungroup() %>% 
+  select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
+         deforest_km2_lag,deforest_cat_lag,deforest_cat,
+         everything()) %>% 
+    select(-enfermedad) %>%
+  
+  mutate(
+    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
+  ) 
+```
+
+# P. Falciparum
+
+```{r}
+malaria_data_f <- 
+  read.csv("./Data/malaria_deforest_data_f.csv") %>% 
+  
+  rename(
+    deforest_cat = deforest_cum_cat
+  ) %>% 
+  
+  group_by(iddist) %>% 
+  mutate(
+    
+     pop_landscan = round(pop_landscan),
+     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
+     iddist = (iddist),
+     year = as.numeric(year),
+     
+     tmedia = (tmmx_dist+tmmn_dist)/2,
+     trange = tmmx_dist-tmmn_dist,
+     
+     #Exposure and Outcome
+     deforest_km2_lag = lag(deforest_km2),
+     deforest_cat_lag = (lag(deforest_cat)),
+     malaria_cases_lag = lag(malaria_cases),
+     
+     #M1
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     # M2 y M3
+     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
+                      spei_06_dist:spei_24_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     
+     # L covariates
+     across(.cols =c(prep_dist,prep_dist_chrips,
+                     lclu_urban:prop_urbanization), 
+            .fns = ~lag(.x), .names = "{.col}_lag")
+
+  ) %>% 
+  filter(
+    year%in% c(2012:2020)
+  ) %>% 
+  ungroup() %>% 
+  select(,year,iddist,pop_landscan,malaria_cases,deforest_km2,
+         deforest_km2_lag,deforest_cat_lag,deforest_cat,
+         everything()) %>% 
+  select(-enfermedad) %>% 
+  
+  mutate(
+    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
+  ) 
+```
+
+```{r}
+malaria_sf <- malaria_data %>%
+  left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_sf_v <- malaria_data_v %>%
+  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_sf_f <- malaria_data_f %>%
+  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+```
+
+```{r}
+malaria_data_c <- calc_spillover_continuous(malaria_sf, radio_km = 2,
+                                         deforest_var = "deforest_km2_lag") ## revisar
+
+```
+
+# G- formula
+
+## Modelling Outcome
+
+## all lclu variables + mining (raisg)
+```{r}
+f_yc = malaria_cases ~ 1 + (1|iddist) + (1|year) + ## 
+    offset(log(pop_landscan)) +
+    log_deforest_km2_lag +
+    log_mean_neighbors_deforest +
+    trange_lag + 
+    prep_dist_lag + 
+    lclu_natural_water_lag + 
+    area_oil_km2 +
+    protected_area_total +
+    prop_area_ethnicity +
+    edu_prop_lag + edu_prop_lag_sq +
+    wi_prop_lag + wi_prop_lag_sq +
+    evi_dist_lag + evi_dist_lag_sq +
+    spei_24_dist_lag + spei_24_dist_lag_sq +
+    lclu_urban_lag +
+    lclu_agromosaic_lag +
+    areakm2_logging_cum_lag +
+    prop_migration_lag +
+    prop_urbanization_lag
+```
+
+
+```{r}
+m_yc <- glmer.nb(
+  f_yc, 
+  data = malaria_data_c,
+  control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+)
+summ(m_yc)
+```
+
+# 2. Point estimation g-formula
+
+## Modelling confusor (1) -- formulas
+
+```{r}
+
+f_river = lclu_natural_water ~ 1 + lclu_natural_water_lag + log_deforest_km2_lag + spei_06_dist+ prep_dist
+
+
+f_evi = evi_dist ~ 1 + log_deforest_km2_lag +spei_06_dist_lag +spei_06_dist +evi_dist_lag + areakm2_logging_cum_lag + area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
+
+
+f_temp = trange ~ 1 + trange_lag + log_deforest_km2_lag
+
+
+f_dr = spei_06_dist ~ 1 + spei_06_dist_lag + prep_dist + lst_dist + log_deforest_km2_lag
+
+
+f_prep = prep_dist ~ 1 + prep_dist_lag +  log_deforest_km2_lag
+
+
+f_human = lclu_urban ~ 1 + log_deforest_km2_lag + lclu_urban_lag + prop_migration + protected_area_total
+
+
+f_agromosaic = 
+  lclu_agromosaic ~ 1 + log_deforest_km2_lag + lclu_agromosaic_lag + prop_migration + protected_area_total + lclu_natural_water
+
+
+f_livestock = 
+  lclu_livestock ~ 1 + log_deforest_km2_lag + lclu_livestock_lag + prop_migration + protected_area_total
+
+
+f_agriculture = 
+  lclu_agriculture ~ 1 + log_deforest_km2_lag + lclu_agriculture_lag + prop_migration + protected_area_total + lclu_natural_water
+
+
+f_migration = prop_migration ~ 1 + prop_migration_lag + wi_prop + log_deforest_km2_lag
+```
+
+## Modelling confusor (2) -- interated L
+
+```{r}
+# Opción 1: Usar mínimo y máximo observados
+deforest_values <- seq(
+  from = log(min(malaria_data_c$deforest_km2, na.rm = TRUE) + 1),  # Mínimo observado
+  to = log(max(malaria_data_c$deforest_km2, na.rm = TRUE) + 1),    # Máximo observado
+  length.out = 20                                                 # 20 puntos para la curva
+)
+
+
+# 2. CONFIGURACIÓN INICIAL
+
+year_seq <- unique(malaria_data_c$year)
+sim_data_list <- list()  # Lista de listas: [[año]][[valor_deforest]]
+
+# Lista de fórmulas de confusores (ajusta según tu modelo)
+list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
+               f_human, f_agromosaic, f_livestock,
+               f_agriculture, f_migration)
+
+# Variables que NO se actualizan en las simulaciones (ajusta según tu modelo)
+no_update_vars <- c("log_deforest_km2_lag", 
+                    "mean_neighbors_km2", 
+                    "log_mean_neighbors_deforest",
+                    "pop_landscan", "malaria_cases", 
+                    "total_miningkm2_lag", "area_oil_km2",
+                    "protected_area_total", "prop_area_ethnicity",
+                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                    "edu_prop_lag", "wi_prop_lag")
+
+# 3. SIMULACIÓN: LOOP PRINCIPAL POR AÑO Y NIVEL DE EXPOSICIÓN
+
+for (i in year_seq) {
+
+  data <- malaria_data_c %>% filter(year == i)
+  
+  # Inicializar lista para este año
+  sim_data_list[[as.character(i)]] <- list()
+  
+  # Loop sobre cada valor de deforestación
+  for (idx in seq_along(deforest_values)) {
+    
+    deforest_val <- deforest_values[idx]
+    
+    # Si no es el primer año, unir simulaciones del año anterior
+    if (i > min(as.numeric(as.character(year_seq)))) {
+      
+      data_prev <- sim_data_list[[as.character(i - 1)]][[idx]] %>% 
+        dplyr::select(iddist, ends_with(paste0("_sim_d", idx)))
+      
+      data_scenario <- left_join(data, data_prev, by = "iddist")
+      
+    } else {
+      # Primer año: usar data original
+      data_scenario <- data
+    }
+    
+    # -------------------------------------------------------------------------
+    # INTERVENCIÓN: FIJAR EXPOSICIÓN en el valor especificado
+    # -------------------------------------------------------------------------
+    # Fijamos directamente el valor de log(deforest) en la escala transformada
+    data_scenario <- data_scenario %>% 
+      mutate(
+        log_deforest_km2_lag = deforest_val,  # Valor directo en escala log
+        # Spillover: si todos tienen deforest_val, el promedio de vecinos también
+        mean_neighbors_km2 = exp(deforest_val) - 1,  # En km²
+        log_mean_neighbors_deforest = deforest_val    # En escala log (simplificado)
+      )
+    
+    # -------------------------------------------------------------------------
+    # SIMULAR CONFUNDIDORES bajo el régimen de intervención
+    # -------------------------------------------------------------------------
+    for (f in list_conf) {
+      
+      conf_name <- all.vars(f)[1]
+      var_name_sim <- paste0(conf_name, "_sim_d", idx)
+      
+      # Actualizar fórmula si no es el primer año
+      f_scenario <- f
+      
+      if (i > min(as.numeric(as.character(year_seq)))) {
+        outcome <- all.vars(f_scenario)[1]
+        predictors <- all.vars(f_scenario)[-1]
+        
+        # Reemplazar variables lag por sus versiones simuladas
+        predictors_updated <- sapply(predictors, function(p) {
+          if (p %in% no_update_vars) {
+            return(p)
+          } else {
+            return(gsub("_lag", paste0("_sim_d", idx), p))
+          }
+        })
+        
+        f_scenario <- as.formula(paste(outcome, "~", 
+                                       paste(predictors_updated, collapse = " + ")))
+      }
+      
+      # Ajustar modelo y simular valores
+      m_scenario <- glm(formula = f_scenario, data = data_scenario)
+      mu_scenario <- predict(m_scenario, newdata = data_scenario)
+      sigma_scenario <- sigma(m_scenario)
+      
+      data_scenario[[var_name_sim]] <- rnorm(nrow(data_scenario), 
+                                             mu_scenario, 
+                                             sigma_scenario)
+    }
+    
+    # Guardar este escenario
+    sim_data_list[[as.character(i)]][[idx]] <- data_scenario
+  }
+  
+  cat("  ✓ Completado año", i, "\n")
+}
+
+cat("\n✓ Simulaciones completadas\n\n")
+
+# ==============================================================================
+# 4. PREDECIR OUTCOME PARA CADA NIVEL DE EXPOSICIÓN
+# ==============================================================================
+
+cat("Prediciendo outcomes usando modelo pre-ajustado (m_ya)...\n")
+
+# NOTA: Se asume que existe un modelo pre-ajustado llamado 'm_ya'
+# Verificar que el modelo existe
+if (!exists("m_yc")) {
+  stop("Error: El modelo 'm_ya' no existe. Debes ajustarlo antes de ejecutar este código.")
+}
+
+# Combinar todos los años y escenarios en un solo dataset
+sim_data_all <- bind_rows(
+  lapply(year_seq, function(yr) {
+    bind_rows(
+      lapply(seq_along(deforest_values), function(idx) {
+        sim_data_list[[as.character(yr)]][[idx]] %>%
+          mutate(
+            deforest_level = deforest_values[idx],
+            deforest_km2 = exp(deforest_values[idx]) - 1,
+            scenario_id = idx
+          )
+      })
+    )
+  })
+)
+
+# Inicializar dataframe de resultados
+results_dose_response <- data.frame()
+
+# Para cada escenario, predecir outcome usando el modelo pre-ajustado
+for (idx in seq_along(deforest_values)) {
+  
+  data_scenario <- sim_data_all %>% filter(scenario_id == idx)
+  
+  # Crear dataset para predicción: renombrar variables simuladas a formato _lag
+  data_for_prediction <- data_scenario
+  
+  # Renombrar variables simuladas: _sim_d{idx} -> _lag
+  sim_vars <- grep(paste0("_sim_d", idx, "$"), names(data_scenario), value = TRUE)
+  
+  for (var in sim_vars) {
+    original_name <- gsub(paste0("_sim_d", idx, "$"), "_lag", var)
+    data_for_prediction[[original_name]] <- data_scenario[[var]]
+  }
+  
+  # NOTA: log_deforest_km2_lag ya está correctamente fijado en la intervención
+  
+  # Predecir casos esperados usando el modelo pre-ajustado
+  lambda <- predict(m_yc, newdata = data_for_prediction, type = "response", 
+                    allow.new.levels = TRUE)
+  
+  # Simular casos usando la distribución del modelo
+  # Extraer theta del modelo glmer.nb
+  theta_val <- getME(m_yc, "glmer.nb.theta")
+  
+  cases_sim <- rnbinom(n = length(lambda), 
+                       mu = lambda, 
+                       size = theta_val)
+  
+  # Agregar resultados por año
+  results_year <- data_scenario %>%
+    mutate(
+      cases_predicted = lambda,
+      cases_simulated = cases_sim
+    ) %>%
+    group_by(year) %>%
+    summarise(
+      deforest_km2 = first(deforest_km2),
+      deforest_level = first(deforest_level),
+      mean_cases = mean(cases_simulated),
+      total_cases = sum(cases_simulated),
+      total_population = sum(pop_landscan),
+      incidence_per_1000 = (sum(cases_simulated) / sum(pop_landscan)) * 1000,
+      .groups = "drop"
+    )
+  
+  results_dose_response <- bind_rows(results_dose_response, results_year)
+}
+
+cat("✓ Predicciones completadas\n\n")
+
+```
+
+```{r}
+results_dose_response %>%
+  group_by(deforest_km2, deforest_level) %>%
+  summarise(
+    mean_cases_predicted = mean(mean_cases),
+    sd_cases = sd(mean_cases),
+    se_cases = sd(mean_cases) / sqrt(n()),
+    lower_ci = mean_cases_predicted - 1.96 * se_cases,
+    upper_ci = mean_cases_predicted + 1.96 * se_cases,
+    .groups = "drop"
+  )  %>%
+  
+  ggplot(aes(x = deforest_km2, y = mean_cases_predicted)) +
+  # Banda de confianza (opcional)
+  geom_ribbon(aes(ymin = lower_ci, ymax = upper_ci), 
+              fill = "#3498db", alpha = 0.2) +
+  # Línea principal
+  geom_line(color = "#2c3e50", linewidth = 1.5) +
+  # Puntos en cada nivel
+  geom_point(color = "#2c3e50", shape = 21, stroke = 1.5) +
+  # Etiquetas
+  labs(
+    title = "Dosis-response: Deforestation-malaria",
+    x = "Deforestation (km²)",
+    y = "mean predicted cases"
+  ) +
+  # Tema
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 15, hjust = 0),
+    plot.subtitle = element_text(size = 11, color = "gray30"),
+    axis.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(color = "gray90"),
+    plot.caption = element_text(hjust = 0, face = "italic", size = 9, color = "gray50")
+  )
+
+```
+
+# Bootstrap 
+
+```{r}
+boot_results <- run_bootstrap_v2(
+  data = malaria_data_c,
+  model = m_yc,
+  deforest_values = deforest_values,
+  list_conf = list_conf,
+  no_update_vars = no_update_vars,
+  n_boot = 500,
+  n_cores = 6,
+  seed = 123
+)
+```
+
+
+```{r}
+boot_results$boot_summary %>%
+  
+  ggplot(aes(x = deforest_km2, y = mean_cases)) +
+  # Banda de confianza (opcional)
+  geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), 
+              fill = "#3498db", alpha = 0.2) +
+  # Línea principal
+  geom_line(color = "#2c3e50", linewidth = 1.5) +
+  # Puntos en cada nivel
+  geom_point(color = "#2c3e50", shape = 21, stroke = 1.5) +
+  # Etiquetas
+  labs(
+    title = "Dosis-response: Deforestation-malaria",
+    x = "Deforestation (km²)",
+    y = "mean predicted cases"
+  )
+```
+
+
+```{r}
+ggplot(boot_results$boot_summary, aes(x = deforest_km2, y = mean_cases)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  geom_smooth(method = "loess", se = FALSE, color = "blue")
+```
+

@@ -1,0 +1,314 @@
+---
+title: "model validation"
+output: html_document
+date: "2025-12-14"
+---
+
+```{r}
+library(tidyverse)
+library(sf)
+library(janitor)
+
+source("./functions.R")
+
+data("Peru")
+distritos<- 
+  Peru %>% filter(dep=="LORETO") %>% 
+  #select(ubigeo,geometry) %>% 
+  rename(iddist = ubigeo) %>% 
+  mutate(
+    iddist = as.integer(iddist)
+  )
+```
+
+# exp: categorical form
+```{r}
+malaria_data <- read.csv("./Data/final_malaria_data.csv")
+
+malaria_sf <- malaria_data %>%
+  left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_data <- calc_spillover_optimized(malaria_sf, radio_km = 2) ## revisar
+
+```
+
+```{r}
+f_y = malaria_cases ~ 1 + (1|iddist) + (1|year) + ## 
+    offset(log(pop_landscan)) +
+    deforest_cat_lag +
+    trange_lag +
+    prop_neighbors_deforested +
+    prep_dist_lag +
+    lclu_natural_water_lag +
+    area_oil_km2 +
+    protected_area_total +
+    prop_area_ethnicity +
+    edu_prop_lag + edu_prop_lag_sq +
+    wi_prop_lag + wi_prop_lag_sq +
+    evi_dist_lag + evi_dist_lag_sq +
+    spei_24_dist_lag + spei_24_dist_lag_sq +
+    lclu_urban_lag +
+    lclu_agromosaic_lag +
+    areakm2_logging_cum_lag +
+    prop_migration_lag +
+    prop_urbanization_lag
+```
+
+```{r}
+m_ya <- glmer.nb(
+  f_y, 
+  data = malaria_data,
+  control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+)
+```
+
+```{r}
+no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
+                    "pop_landscan", "malaria_cases", 
+                    "total_miningkm2_lag", "area_oil_km2",
+                    "protected_area_total", "prop_area_ethnicity",
+                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                    "edu_prop_lag", "wi_prop_lag")
+
+# Lista de fórmulas de confundidores
+list_conf <- readRDS("./Data/list_conf.rds")
+```
+
+# Validation
+
+```{r}
+validation_results <- validation_natural_course(data = malaria_data, seed = 123)
+```
+
+```{r}
+period <- 
+  tibble(
+  test_period = c("2010-2020","2011-2020","2012-2020","2011-2019","2012-2019"),
+  year_test = list(2010:2020,2011:2020,2012:2020,2011:2019,2012:2019)
+)
+
+results <- period %>%
+  mutate(
+    eval = map(
+      .x = year_test,
+      .f = ~ validation_natural_course(
+          data = malaria_data %>% filter(year %in% .x), seed = 123
+        ) %>% 
+        group_by(year) %>% 
+        summarize(
+          n_obs = n(),
+          mean_observed = mean(observed, na.rm = TRUE),
+          mean_predicted = mean(predicted, na.rm = TRUE),
+          diff = mean(observed - predicted, na.rm = TRUE),
+          correlation = cor(observed, predicted, use = "complete.obs"),
+          rmse = sqrt(mean((observed - predicted)^2, na.rm = TRUE)),
+          .groups = "drop"
+  ) %>% 
+    select(year,mean_observed,mean_predicted,correlation) %>% 
+  pivot_longer(
+    mean_observed:mean_predicted
+  )
+    ),
+    
+    figure = map2(
+      .x = eval,
+      .y = test_period,
+      ~ {
+        cor_mean <- mean(.x$correlation, na.rm = TRUE)
+
+        ggplot(.x, aes(x = factor(year), y = value, color = name)) +
+          geom_point() +
+          labs(
+            title = paste("Natural course – periodo", .y),
+            subtitle = paste0("Mean correlation = ", round(cor_mean, 2)),
+            x = "Year",
+            y = "Mean value",
+            color = ""
+          ) +
+          theme_minimal()
+      }
+    )
+  ) 
+
+
+results$figure
+```
+
+# exp: continuous form
+```{r}
+malaria_data <- read.csv("./Data/final_malaria_data.csv") 
+
+malaria_sf <- malaria_data %>%
+  left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_data_c <- calc_spillover_continuous(malaria_sf, radio_km = 2) %>% 
+  mutate(
+    log_mean_neighbors_deforest = log(mean_neighbors_km2)
+  )## revisar
+```
+
+```{r}
+f_yc = malaria_cases ~ 1 + (1|iddist) + (1|year) + ## 
+    offset(log(pop_landscan)) +
+    log_deforest_km2_lag +
+    log_mean_neighbors_deforest +
+    trange_lag + 
+    prep_dist_lag + 
+    lclu_natural_water_lag + 
+    area_oil_km2 +
+    protected_area_total +
+    prop_area_ethnicity +
+    edu_prop_lag + edu_prop_lag_sq +
+    wi_prop_lag + wi_prop_lag_sq +
+    evi_dist_lag + evi_dist_lag_sq +
+    spei_24_dist_lag + spei_24_dist_lag_sq +
+    lclu_urban_lag +
+    lclu_agromosaic_lag +
+    areakm2_logging_cum_lag +
+    prop_migration_lag +
+    prop_urbanization_lag
+```
+
+```{r}
+m_yc <- glmer.nb(
+  f_yc, 
+  data = malaria_data_c,
+  control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+)
+summ(m_yc)
+```
+
+# Validation
+
+```{r}
+validation_results <- validation_natural_course_continuous(data = malaria_data_c, model = m_yc,
+                                                           seed = 123)
+```
+
+```{r}
+period <- 
+  tibble(
+  test_period = c("2010-2020","2011-2020","2012-2020","2011-2019","2012-2019"),
+  year_test = list(2010:2020,2011:2020,2012:2020,2011:2019,2012:2019)
+)
+
+results <- period %>%
+  mutate(
+    eval = map(
+  .x = year_test,
+  .f = ~ validation_natural_course_continuous(
+    data  = malaria_data_c %>% filter(year %in% .x),
+    model = m_yc,
+    seed  = 123
+  ) %>%
+    
+    # 1) Medias por año
+    group_by(year) %>%
+    summarise(
+      mean_observed  = mean(observed,  na.rm = TRUE),
+      mean_predicted = mean(predicted, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    
+    # 2) Métricas usando las medias anuales
+    mutate(
+      diff        = mean(mean_observed - mean_predicted, na.rm = TRUE),
+      correlation = cor(mean_observed, mean_predicted, use = "complete.obs"),
+      rmse        = sqrt(mean((mean_observed - mean_predicted)^2, na.rm = TRUE))
+    ) %>% 
+    pivot_longer(
+      c(mean_observed,mean_predicted)
+    )
+),
+    
+    figure = map2(
+      .x = eval,
+      .y = test_period,
+      ~ {
+        cor_mean <- mean(.x$correlation, na.rm = TRUE)
+
+        ggplot(.x, aes(x = factor(year), y = value, color = name)) +
+          geom_point() +
+          labs(
+            title = paste("Natural course – periodo", .y),
+            subtitle = paste0("Mean correlation = ", round(cor_mean, 2)),
+            x = "Year",
+            y = "Mean value",
+            color = ""
+          ) +
+          theme_minimal()
+      }
+    )
+  ) 
+
+```
+
+```{r}
+library(DHARMa)
+library(splines)
+
+# Simular residuales
+set.seed(123)
+sim_residuals <- simulateResiduals(m_ya, n = 1000)
+
+# Diagnóstico visual
+plot(sim_residuals)  # QQ-plot y residuales vs predichos
+
+# Tests formales
+summ(m_ya)
+
+m_ya <- glmer.nb(
+  malaria_cases ~ 1 +  (1|iddist) + (1|year) +
+    
+    offset(log(pop_landscan)) +
+    
+    log_deforest_km2_lag +
+    mean_neighbors_km2 +
+    
+    trange_lag +
+
+
+    prep_dist_lag +
+    
+    lclu_natural_water_lag +
+    
+    
+    area_oil_km2 +
+    protected_area_total +
+    prop_area_ethnicity +
+    
+    edu_prop_lag+ 
+    I(edu_prop_lag^2) +
+    wi_prop_lag + 
+    I(wi_prop_lag^2) +
+    
+    evi_dist_lag + 
+    I(evi_dist_lag^2) +
+    
+    spei_24_dist_lag + 
+    I(spei_24_dist_lag^2) +
+    
+    lclu_urban_lag +
+    lclu_agromosaic_lag +
+    #total_miningkm2_lag +
+    areakm2_logging_cum_lag +
+
+    prop_migration_lag + # revisar
+    prop_urbanization_lag,
+  
+  data = malaria_data_c,
+  control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+)
+
+```

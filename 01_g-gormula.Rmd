@@ -22,7 +22,7 @@ source("./functions.R")
 data("Peru")
 distritos<- 
   Peru %>% filter(dep=="LORETO") %>% 
-  select(ubigeo,geometry) %>% 
+  #select(ubigeo,geometry) %>% 
   rename(iddist = ubigeo) %>% 
   mutate(
     iddist = as.integer(iddist)
@@ -202,7 +202,72 @@ ethnicity -> "rural/urban house 0"
 # Data
 ```{r}
 malaria_data <- 
-  read.csv("./Data/malaria_deforest_data.csv") %>% 
+  read.csv("./Data/raw_data/malaria_deforest_data.csv") %>% 
+  
+  rename(
+    deforest_cat = deforest_cum_cat
+  ) %>% 
+  
+  group_by(iddist) %>% 
+  mutate(
+    
+     pop_landscan = round(pop_landscan),
+     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
+     iddist = (iddist),
+     year = as.numeric(year),
+     
+     tmedia = (tmmx_dist+tmmn_dist)/2,
+     trange = tmmx_dist-tmmn_dist,
+     
+     #Exposure and Outcome
+     deforest_km2_lag = lag(deforest_km2),
+     
+     log_deforest_km2_lag = log(deforest_km2_lag),
+     deforest_cat_lag = (lag(deforest_cat)),
+     malaria_cases_lag = lag(malaria_cases),
+     
+     #M1
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     # M2 y M3
+     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
+                      spei_06_dist:spei_24_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     
+     # L covariates
+     across(.cols =c(prep_dist,prep_dist_chrips,
+                     lclu_urban:prop_urbanization), 
+            .fns = ~lag(.x), .names = "{.col}_lag")
+
+  ) %>% 
+  filter(
+    year%in% c(2010:2020)
+  ) %>% 
+  ungroup() %>% 
+  dplyr::select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
+         deforest_km2_lag,deforest_cat_lag,deforest_cat,
+         everything()) %>% 
+  
+  mutate(
+    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
+  ) %>% 
+  
+  mutate(
+    edu_prop_lag_sq = edu_prop_lag^2,
+    wi_prop_lag_sq = wi_prop_lag^2,
+    evi_dist_lag_sq = evi_dist_lag^2,
+    spei_24_dist_lag_sq = spei_24_dist_lag^2
+  )
+
+
+write.csv(malaria_data,"./Data/final_malaria_data.csv",row.names = F)
+```
+
+# P. Vivax
+
+```{r}
+malaria_data_v <- 
+  read.csv("./Data/raw_data/malaria_deforest_data_v.csv") %>% 
   
   rename(
     deforest_cat = deforest_cum_cat
@@ -239,12 +304,67 @@ malaria_data <-
 
   ) %>% 
   filter(
-    year%in% c(2012:2020)
+    year%in% c(2010:2020)
   ) %>% 
   ungroup() %>% 
-  select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
+  dplyr::select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
          deforest_km2_lag,deforest_cat_lag,deforest_cat,
          everything()) %>% 
+    dplyr::select(-enfermedad) %>%
+  
+  mutate(
+    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
+  ) 
+```
+
+# P. Falciparum
+
+```{r}
+malaria_data_f <- 
+  read.csv("./Data/raw_data/malaria_deforest_data_f.csv") %>% 
+  
+  rename(
+    deforest_cat = deforest_cum_cat
+  ) %>% 
+  
+  group_by(iddist) %>% 
+  mutate(
+    
+     pop_landscan = round(pop_landscan),
+     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
+     iddist = (iddist),
+     year = as.numeric(year),
+     
+     tmedia = (tmmx_dist+tmmn_dist)/2,
+     trange = tmmx_dist-tmmn_dist,
+     
+     #Exposure and Outcome
+     deforest_km2_lag = lag(deforest_km2),
+     deforest_cat_lag = (lag(deforest_cat)),
+     malaria_cases_lag = lag(malaria_cases),
+     
+     #M1
+     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     # M2 y M3
+     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
+                      spei_06_dist:spei_24_dist), 
+            .fns = ~lag(.x), .names = "{.col}_lag"),
+     
+     # L covariates
+     across(.cols =c(prep_dist,prep_dist_chrips,
+                     lclu_urban:prop_urbanization), 
+            .fns = ~lag(.x), .names = "{.col}_lag")
+
+  ) %>% 
+  filter(
+    year%in% c(2010:2020)
+  ) %>% 
+  ungroup() %>% 
+  select(,year,iddist,pop_landscan,malaria_cases,deforest_km2,
+         deforest_km2_lag,deforest_cat_lag,deforest_cat,
+         everything()) %>% 
+  select(-enfermedad) %>% 
   
   mutate(
     across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
@@ -253,12 +373,22 @@ malaria_data <-
 
 ```{r}
 malaria_sf <- malaria_data %>%
+  left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_sf_v <- malaria_data_v %>%
+  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
+  st_as_sf()
+
+malaria_sf_f <- malaria_data_f %>%
   left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
   st_as_sf()
 ```
 
 ```{r}
-malaria_data <- calc_spillover_optimized(malaria_sf, radio_km = 2)
+malaria_data <- calc_spillover_optimized(malaria_sf, radio_km = 2) ## revisar
+malaria_data_v <- calc_spillover_optimized(malaria_sf_v, radio_km = 2) ## revisar
+malaria_data_f <- calc_spillover_optimized(malaria_sf_f, radio_km = 2) ## revisar
 ```
 
 # G- formula
@@ -267,52 +397,56 @@ malaria_data <- calc_spillover_optimized(malaria_sf, radio_km = 2)
 
 ## all lclu variables + mining (raisg)
 ```{r}
-
-f_y = malaria_cases ~ 1 + 
-             
-             (1|iddist) + (1|year) +
-             
-             offset(log(pop_landscan)) +
-             
-              deforest_cat_lag +
-              prop_neighbors_deforested + 
-             
-              lst_dist_lag +
-              prep_dist_lag +
-              lclu_natural_water_lag +
-             
-              area_oil_km2 +
-              protected_area_total +
-             prop_area_ethnicity +
-             
-              edu_prop_lag+
-              wi_prop_lag +
-             
-              evi_dist_lag +
-             
-              spei_06_dist_lag+
-             
-
-              lclu_urban_lag +
-              lclu_agromosaic_lag +
-              #lclu_agriculture_lag +
-             #lclu_livestock_lag +
-             total_miningkm2_lag +
-             areakm2_logging_cum_lag +
-            
-             
-              prop_migration_lag +
-              prop_urbanization_lag
+f_y = malaria_cases ~ 1 + (1|iddist) + (1|year) +
+    offset(log(pop_landscan)) +
+    deforest_cat_lag +
+    trange_lag +
+    prop_neighbors_deforested +
+    prep_dist_lag +
+    lclu_natural_water_lag +
+    area_oil_km2 +
+    protected_area_total +
+    prop_area_ethnicity +
+    edu_prop_lag + edu_prop_lag_sq +
+    wi_prop_lag + wi_prop_lag_sq +
+    evi_dist_lag + evi_dist_lag_sq +
+    spei_24_dist_lag + spei_24_dist_lag_sq +
+    lclu_urban_lag +
+    lclu_agromosaic_lag +
+    areakm2_logging_cum_lag +
+    prop_migration_lag +
+    prop_urbanization_lag
+```
 
 
+```{r}
+m_ya <- glmer.nb(
+  f_y, 
+  data = malaria_data,
+  control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+)
 
-m_ya<-
+m_ya_v<-
   glmer.nb(formula = f_y,
              
-           data = malaria_data,
-           control = glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5)),
-           
-           verbose = F
+           data = malaria_data_v,
+           control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
+           )
+
+m_ya_f<-
+  glmer.nb(formula = f_y,
+             
+           data = malaria_data_f,
+           control = glmerControl(
+    optimizer = "nloptwrap",
+    calc.derivs = FALSE
+  )
            )
 ```
 
@@ -323,19 +457,19 @@ m_ya<-
 ```{r}
 parents(x = dag, v = "river level 1")
 
-f_river = lclu_natural_water ~ 1 + lclu_natural_water_lag + deforest_cat_lag + spei_06_dist+ prep_dist
+f_river = lclu_natural_water ~ 1 + lclu_natural_water_lag + deforest_cat_lag + spei_24_dist+ prep_dist
 
 parents(x = dag, v = "land cover 1")
 
-f_evi = evi_dist ~ 1 + deforest_cat_lag +spei_06_dist_lag +spei_06_dist +evi_dist_lag + areakm2_logging_cum_lag + area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
+f_evi = evi_dist ~ 1 + deforest_cat_lag +spei_24_dist_lag +spei_24_dist +evi_dist_lag + areakm2_logging_cum_lag + area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
 
 parents(x = dag, v = "temp 1")
 
-f_temp = lst_dist ~ 1 + lst_dist_lag + deforest_cat_lag
+f_temp = trange ~ 1 + trange_lag + deforest_cat_lag
 
 parents(x = dag, v = "drought 1")
 
-f_dr = spei_06_dist ~ 1 + spei_06_dist_lag + prep_dist + lst_dist + deforest_cat_lag
+f_dr = spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist + lst_dist + deforest_cat_lag
 
 parents(x = dag, v = "precipitation 1")
 
@@ -363,6 +497,7 @@ f_agriculture =
 parents(x = dag, v = "migration 1")
 
 f_migration = prop_migration ~ 1 + prop_migration_lag + wi_prop + deforest_cat_lag
+
 ```
 
 ## Modelling confusor (2) -- interated L
@@ -376,6 +511,16 @@ list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
                f_human, f_agromosaic, f_livestock,
                f_agriculture, f_migration)
 
+#saveRDS(list_conf, "./Data/list_conf.rds")
+
+no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
+                    "pop_landscan", "malaria_cases", 
+                    "total_miningkm2_lag", "area_oil_km2",
+                    "protected_area_total", "prop_area_ethnicity",
+                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
+                    "edu_prop_lag", "wi_prop_lag")
+
+# ========== LOOP POR AÑOS ==========
 for (i in year_seq) {
   data <- malaria_data %>% filter(year == i)
   
@@ -399,23 +544,15 @@ for (i in year_seq) {
   }
   
   # Fijar tratamiento en cada escenario
-  data_a1 <- data_a1 %>% mutate(deforest_cat_lag = 1)
-  data_a0 <- data_a0 %>% mutate(deforest_cat_lag = 0)
+  data_a1 <- data_a1 %>% mutate(deforest_cat_lag = 1, prop_neighbors_deforested = 1)
+  data_a0 <- data_a0 %>% mutate(deforest_cat_lag = 0, prop_neighbors_deforested = 0)
   
   # Simular confundidores para ambos escenarios
   for (f in list_conf) {
     conf_name <- all.vars(f)[1]
     
-    # Variables que NO deben actualizarse
-    no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
-                    "pop_landscan", "malaria_cases", 
-                    "total_miningkm2_lag", "area_oil_km2",
-                    "protected_area_total", "prop_area_ethnicity",
-                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
-                    "edu_prop_lag", "wi_prop_lag")
-    
-    # ===== ESCENARIO A=1 =====
-    f_a1 <- f  # copia de la fórmula
+    # Escenario A=1
+    f_a1 <- f
     var_name_a1 <- paste0(conf_name, "_sim_a1")
     
     if (i > min(as.numeric(as.character(year_seq)))) {
@@ -434,8 +571,8 @@ for (i in year_seq) {
     sigma_a1 <- sigma(m_a1)
     data_a1[[var_name_a1]] <- rnorm(nrow(data_a1), mu_a1, sigma_a1)
     
-    # ===== ESCENARIO A=0 =====
-    f_a0 <- f  # copia de la fórmula
+    # Escenario A=0
+    f_a0 <- f
     var_name_a0 <- paste0(conf_name, "_sim_a0")
     
     if (i > min(as.numeric(as.character(year_seq)))) {
@@ -464,58 +601,65 @@ for (i in year_seq) {
 
 ## Contrafactual data for a = 1
 ```{r}
-simulated_data_a1<-
- bind_rows(sim_data_a1) %>%
+simulated_data_a1 <- bind_rows(sim_data_a1) %>%
   group_by(iddist) %>%
   arrange(year) %>%
-  select(year, iddist, pop_landscan, malaria_cases, deforest_cat_lag,
+  select(year, iddist, malaria_cases, deforest_cat_lag, prop_neighbors_deforested,
          ends_with("_sim_a1"),
-         area_oil_km2, protected_area_total, prop_area_ethnicity,
+         pop_landscan, area_oil_km2, protected_area_total, prop_area_ethnicity,
          total_miningkm2_lag, areakm2_logging_cum_lag, prop_urbanization_lag, 
-         edu_prop_lag, wi_prop_lag) %>% 
-  
+         edu_prop_lag, wi_prop_lag) %>%
   mutate(
     across(.cols = ends_with("_sim_a1"), 
            .fns = ~coalesce(lag(.x), .x), 
            .names = "{.col}_lagged")
   ) %>%
-  ungroup() %>% 
-  
+  ungroup() %>%
   select(-ends_with("_sim_a1")) %>%
+  rename_with(~ gsub("_sim_a1_lagged", "_lag", .x), ends_with("_sim_a1_lagged")) %>%
   
-  rename_with(~ gsub("_sim_a1_lagged", "_lag", .x), ends_with("_sim_a1_lagged"))
+  # CREAR TÉRMINOS CUADRÁTICOS
+  mutate(
+    edu_prop_lag_sq = edu_prop_lag^2,
+    wi_prop_lag_sq = wi_prop_lag^2,
+    evi_dist_lag_sq = evi_dist_lag^2,
+    spei_24_dist_lag_sq = spei_24_dist_lag^2
+  )
 ```
 
 ## Contrafactual data for a = 0
 ```{r}
-simulated_data_a0<-
- bind_rows(sim_data_a0) %>%
+simulated_data_a0 <- bind_rows(sim_data_a0) %>%
   group_by(iddist) %>%
   arrange(year) %>%
-  select(year, iddist, pop_landscan, malaria_cases, deforest_cat_lag,
+  select(year, iddist, malaria_cases, deforest_cat_lag, prop_neighbors_deforested,
          ends_with("_sim_a0"),
-         area_oil_km2, protected_area_total, prop_area_ethnicity,
+         pop_landscan, area_oil_km2, protected_area_total, prop_area_ethnicity,
          total_miningkm2_lag, areakm2_logging_cum_lag, prop_urbanization_lag, 
-         edu_prop_lag, wi_prop_lag) %>% 
-  
+         edu_prop_lag, wi_prop_lag) %>%
   mutate(
     across(.cols = ends_with("_sim_a0"), 
            .fns = ~coalesce(lag(.x), .x), 
            .names = "{.col}_lagged")
   ) %>%
-  ungroup() %>% 
-  
+  ungroup() %>%
   select(-ends_with("_sim_a0")) %>%
+  rename_with(~ gsub("_sim_a0_lagged", "_lag", .x), ends_with("_sim_a0_lagged")) %>%
   
-  rename_with(~ gsub("_sim_a0_lagged", "_lag", .x), ends_with("_sim_a0_lagged"))
+  # CREAR TÉRMINOS CUADRÁTICOS
+  mutate(
+    edu_prop_lag_sq = edu_prop_lag^2,
+    wi_prop_lag_sq = wi_prop_lag^2,
+    evi_dist_lag_sq = evi_dist_lag^2,
+    spei_24_dist_lag_sq = spei_24_dist_lag^2
+  )
 
 ```
 
 ## Test: predict Y
 ```{r}
-pred_y_a1 = predict(m_ya, newdata = simulated_data_a1, type = "response")
-
-pred_y_a0 = predict(m_ya, newdata = simulated_data_a0, type = "response")
+pred_y_a1 <- predict(m_ya, newdata = simulated_data_a1, type = "response")
+pred_y_a0 <- predict(m_ya, newdata = simulated_data_a0, type = "response")
 ```
 
 ## Test: RD and RR
@@ -530,14 +674,6 @@ mean(pred_y_a1)/mean(pred_y_a0)
 ## Boostrap NP - MonteCarlo simulation
 
 ```{r}
-# ========== PREPARACIÓN ==========
-# Guardar la data original completa
-malaria_data_full <- malaria_data
-
-# Extraer filas usadas por m_ya
-rows_used <- as.numeric(rownames(model.frame(m_ya)))
-malaria_data <- malaria_data[rows_used, ]
-
 # Variables que NO se actualizan
 no_update_vars <- c("deforest_cat_lag", "prop_neighbors_deforested", 
                     "pop_landscan", "malaria_cases", 
@@ -551,24 +687,77 @@ list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
                f_human, f_agromosaic, f_livestock,
                f_agriculture, f_migration)
 
-# Secuencia de años
-year_seq <- sort(unique(malaria_data_full$year))
-
 # Identificar distritos con casos (para forzar su inclusión en MC)
-distritos_con_casos <- malaria_data_full %>%
+distritos_con_casos <- malaria_data %>%
   filter(malaria_cases > 0) %>%
   pull(iddist) %>%
   unique()
 
 cat("Distritos con casos:", length(distritos_con_casos), "de", 
-    length(unique(malaria_data_full$iddist)), "\n\n")
+    length(unique(malaria_data$iddist)), "\n\n")
 
 ```
 
-##  EJECUTAR BOOTSTRAP
+##  EJECUTAR BOOTSTRAP 
+
+### both species
 ```{r}
-set.seed(123)
 R <- 999  # Número de iteraciones (cambiar a 1000 para análisis final)
+set.seed(123)
+# Ejecutar bootstrap
+boot_results <- lapply(1:R, function(i) {
+  if (i %% 10 == 0) cat("Iteración:", i, "\n")
+  bootstrap_hybrid_gformula(data = malaria_data,iter = i,seed = NULL)
+})
+
+# Convertir a matriz
+boot_matrix <- do.call(rbind, boot_results)
+```
+
+## Results boostrap
+```{r}
+# ========== RESULTADOS ==========
+
+cat("\n=== RESULTADOS BOOTSTRAP HÍBRIDO ===\n\n")
+
+# Filtrar NAs
+valid_results <- !is.na(boot_matrix[, 1])
+cat("Iteraciones exitosas:", sum(valid_results), "de", R, "\n\n")
+
+# Intervalos de confianza (percentil)
+ci_diff <- quantile(boot_matrix[, 1], c(0.025, 0.975), na.rm = TRUE)
+ci_ratio <- quantile(boot_matrix[, 2], c(0.025, 0.975), na.rm = TRUE)
+
+cat("Diferencia de riesgos:\n")
+cat("  Mediana:", round(median(boot_matrix[, 1], na.rm = TRUE), 4), "\n")
+cat("  IC 95%: [", round(ci_diff[1], 4), ",", round(ci_diff[2], 4), "]\n\n")
+
+cat("Razón de riesgos:\n")
+cat("  Mediana:", round(median(boot_matrix[, 2], na.rm = TRUE), 4), "\n")
+cat("  IC 95%: [", round(ci_ratio[1], 4), ",", round(ci_ratio[2], 4), "]\n\n")
+
+# Guardar resultados
+boot_results_df <- tibble(
+  iteration = 1:R,
+  effect_diff = boot_matrix[, 1],
+  effect_ratio = boot_matrix[, 2],
+  successful = valid_results
+)
+```
+
+### P. vivax
+```{r}
+
+# ========== PREPARACIÓN ==========
+# Guardar la data original completa
+malaria_data_full <- malaria_data
+
+# Extraer filas usadas por m_ya
+rows_used <- as.numeric(rownames(model.frame(m_ya_v)))
+malaria_data <- malaria_data[rows_used, ]
+
+set.seed(123)
+R <- 500  # Número de iteraciones (cambiar a 1000 para análisis final)
 
 # Ejecutar bootstrap
 boot_results <- lapply(1:R, function(i) {
@@ -610,94 +799,3 @@ boot_results_df <- tibble(
   successful = valid_results
 )
 ```
-
-# 4. Validation
-
-```{r}
-year_seq <- sort(unique(malaria_data_full$year))
-```
-
-```{r}
-validation_results <- validation_natural_course()
-```
-
-```{r}
-# ========== ANÁLISIS DE RESULTADOS ==========
-
-cat("\n=== RESULTADOS DE VALIDACIÓN ===\n\n")
-
-# 1. Estadísticas generales
-cat("1. ESTADÍSTICAS GENERALES:\n")
-cat("   Observaciones totales:", nrow(validation_results), "\n")
-cat("   Casos observados (promedio):", round(mean(validation_results$observed, na.rm = TRUE), 2), "\n")
-cat("   Casos predichos (promedio):", round(mean(validation_results$predicted, na.rm = TRUE), 2), "\n")
-cat("   Diferencia promedio:", round(mean(validation_results$observed - validation_results$predicted, na.rm = TRUE), 2), "\n\n")
-
-# 2. Correlación general
-cor_general <- cor(validation_results$observed, validation_results$predicted, use = "complete.obs")
-cat("2. CORRELACIÓN GENERAL:\n")
-cat("   Correlación observado vs predicho:", round(cor_general, 4), "\n")
-if (cor_general > 0.80) {
-  cat("   ✓ EXCELENTE: Correlación > 0.80\n")
-} else if (cor_general > 0.60) {
-  cat("   ⚠ ACEPTABLE: Correlación entre 0.60-0.80\n")
-} else {
-  cat("   ✗ PROBLEMA: Correlación < 0.60 - Modelo mal especificado\n")
-}
-cat("\n")
-
-# 3. RMSE
-rmse_general <- sqrt(mean((validation_results$observed - validation_results$predicted)^2, na.rm = TRUE))
-cat("3. ERROR CUADRÁTICO MEDIO (RMSE):\n")
-cat("   RMSE:", round(rmse_general, 4), "\n")
-cat("   RMSE relativo:", round(rmse_general / mean(validation_results$observed, na.rm = TRUE), 4), "\n\n")
-
-# 4. Análisis por año
-cat("4. ANÁLISIS POR AÑO:\n")
-validation_by_year <- validation_results %>%
-  group_by(year) %>%
-  summarize(
-    n_obs = n(),
-    mean_observed = mean(observed, na.rm = TRUE),
-    mean_predicted = mean(predicted, na.rm = TRUE),
-    diff = mean(observed - predicted, na.rm = TRUE),
-    correlation = cor(observed, predicted, use = "complete.obs"),
-    rmse = sqrt(mean((observed - predicted)^2, na.rm = TRUE)),
-    .groups = "drop"
-  )
-
-print(validation_by_year)
-cat("\n")
-
-# 5. Análisis por distrito (primeros 10)
-cat("5. ANÁLISIS POR DISTRITO (primeros 10):\n")
-validation_by_district <- validation_results %>%
-  group_by(iddist) %>%
-  summarize(
-    n_years = n(),
-    mean_observed = mean(observed, na.rm = TRUE),
-    mean_predicted = mean(predicted, na.rm = TRUE),
-    correlation = cor(observed, predicted, use = "complete.obs"),
-    .groups = "drop"
-  ) %>%
-  arrange(desc(abs(mean_observed - mean_predicted))) %>%
-  head(10)
-
-print(validation_by_district)
-cat("\n")
-
-# 6. Resumen final
-cat("=== RESUMEN FINAL ===\n\n")
-cat("Modelo m_ya", ifelse(cor_general > 0.80, "APROBADO", "NECESITA REVISIÓN"), "\n")
-cat("El modelo", ifelse(cor_general > 0.80, "SÍ", "NO"), 
-    "reproduce adecuadamente el curso natural de los datos.\n")
-
-if (cor_general > 0.80) {
-  cat("\n✓ Puedes confiar en las predicciones contrafactuales del bootstrap.\n")
-} else {
-  cat("\n⚠ Considera revisar la especificación del modelo antes de interpretar\n")
-  cat("  los resultados del bootstrap.\n")
-}
-
-```
-
