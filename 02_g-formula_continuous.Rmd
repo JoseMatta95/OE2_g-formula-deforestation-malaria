@@ -1,527 +1,1046 @@
 ---
-title: "Untitled"
+title: "G-formula: Deforestación y Malaria — Loreto, Perú"
 output: html_document
 date: "2025-09-10"
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+```{r, include=FALSE}
+# setup
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 ```
 
-```{r, message=F, warning=F}
+```{r, message=FALSE, warning=FALSE}
+# libraries
 library(tidyverse)
-library(janitor)
-library(lme4)
-library(sf)
+library(MASS)
+library(parallel)
+library(glmmTMB)
 library(jtools)
-library(dagitty)
-library(innovar)
+library(segmented)
+library(mgcv)
+library(gratia)
 
-source("./functions.R")
-
-data("Peru")
-distritos<- 
-  Peru %>% filter(dep=="LORETO") %>% 
-  #select(ubigeo,geometry) %>% 
-  rename(iddist = ubigeo) %>% 
-  mutate(
-    iddist = as.integer(iddist)
-  )
-```
-
-# Data
-```{r}
-malaria_data <- read.csv("./Data/final_malaria_data.csv")
-```
-
-# P. Vivax
-
-```{r}
-malaria_data_v <- 
-  read.csv("./Data/malaria_deforest_data_v.csv") %>% 
-  
-  rename(
-    deforest_cat = deforest_cum_cat
-  ) %>% 
-  
-  group_by(iddist) %>% 
-  mutate(
-    
-     pop_landscan = round(pop_landscan),
-     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
-     iddist = (iddist),
-     year = as.numeric(year),
-     
-     tmedia = (tmmx_dist+tmmn_dist)/2,
-     trange = tmmx_dist-tmmn_dist,
-     
-     #Exposure and Outcome
-     deforest_km2_lag = lag(deforest_km2),
-     deforest_cat_lag = (lag(deforest_cat)),
-     malaria_cases_lag = lag(malaria_cases),
-     
-     #M1
-     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
-            .fns = ~lag(.x), .names = "{.col}_lag"),
-     # M2 y M3
-     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
-                      spei_06_dist:spei_24_dist), 
-            .fns = ~lag(.x), .names = "{.col}_lag"),
-     
-     # L covariates
-     across(.cols =c(prep_dist,prep_dist_chrips,
-                     lclu_urban:prop_urbanization), 
-            .fns = ~lag(.x), .names = "{.col}_lag")
-
-  ) %>% 
-  filter(
-    year%in% c(2012:2020)
-  ) %>% 
-  ungroup() %>% 
-  select(year,iddist,pop_landscan,malaria_cases,deforest_km2,
-         deforest_km2_lag,deforest_cat_lag,deforest_cat,
-         everything()) %>% 
-    select(-enfermedad) %>%
-  
-  mutate(
-    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
-  ) 
-```
-
-# P. Falciparum
-
-```{r}
-malaria_data_f <- 
-  read.csv("./Data/malaria_deforest_data_f.csv") %>% 
-  
-  rename(
-    deforest_cat = deforest_cum_cat
-  ) %>% 
-  
-  group_by(iddist) %>% 
-  mutate(
-    
-     pop_landscan = round(pop_landscan),
-     malaria_cases_fixed = ifelse(is.na(malaria_cases),0,malaria_cases),
-     iddist = (iddist),
-     year = as.numeric(year),
-     
-     tmedia = (tmmx_dist+tmmn_dist)/2,
-     trange = tmmx_dist-tmmn_dist,
-     
-     #Exposure and Outcome
-     deforest_km2_lag = lag(deforest_km2),
-     deforest_cat_lag = (lag(deforest_cat)),
-     malaria_cases_lag = lag(malaria_cases),
-     
-     #M1
-     across(.cols = c(tmedia,trange,lst_dist,skintemp_dist), 
-            .fns = ~lag(.x), .names = "{.col}_lag"),
-     # M2 y M3
-     across(.cols = c(ndvi_dist,evi_dist,savi_dist,
-                      spei_06_dist:spei_24_dist), 
-            .fns = ~lag(.x), .names = "{.col}_lag"),
-     
-     # L covariates
-     across(.cols =c(prep_dist,prep_dist_chrips,
-                     lclu_urban:prop_urbanization), 
-            .fns = ~lag(.x), .names = "{.col}_lag")
-
-  ) %>% 
-  filter(
-    year%in% c(2012:2020)
-  ) %>% 
-  ungroup() %>% 
-  select(,year,iddist,pop_landscan,malaria_cases,deforest_km2,
-         deforest_km2_lag,deforest_cat_lag,deforest_cat,
-         everything()) %>% 
-  select(-enfermedad) %>% 
-  
-  mutate(
-    across(lst_dist:prop_urbanization_lag, .fns = ~as.numeric(scale(.x)))
-  ) 
-```
-
-```{r}
-malaria_sf <- malaria_data %>%
-  left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
-  st_as_sf()
-
-malaria_sf_v <- malaria_data_v %>%
-  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
-  st_as_sf()
-
-malaria_sf_f <- malaria_data_f %>%
-  left_join(distritos %>% select(iddist, geometry), by = "iddist") %>%
-  st_as_sf()
-```
-
-```{r}
-malaria_data_c <- calc_spillover_continuous(malaria_sf, radio_km = 2,
-                                         deforest_var = "deforest_km2_lag") ## revisar
-
-```
-
-# G- formula
-
-## Modelling Outcome
-
-## all lclu variables + mining (raisg)
-```{r}
-f_yc = malaria_cases ~ 1 + (1|iddist) + (1|year) + ## 
-    offset(log(pop_landscan)) +
-    log_deforest_km2_lag +
-    log_mean_neighbors_deforest +
-    trange_lag + 
-    prep_dist_lag + 
-    lclu_natural_water_lag + 
-    area_oil_km2 +
-    protected_area_total +
-    prop_area_ethnicity +
-    edu_prop_lag + edu_prop_lag_sq +
-    wi_prop_lag + wi_prop_lag_sq +
-    evi_dist_lag + evi_dist_lag_sq +
-    spei_24_dist_lag + spei_24_dist_lag_sq +
-    lclu_urban_lag +
-    lclu_agromosaic_lag +
-    areakm2_logging_cum_lag +
-    prop_migration_lag +
-    prop_urbanization_lag
+source("./_functions.R")
 ```
 
 
 ```{r}
-m_yc <- glmer.nb(
-  f_yc, 
-  data = malaria_data_c,
-  control = glmerControl(
-    optimizer = "nloptwrap",
-    calc.derivs = FALSE
-  )
-)
-summ(m_yc)
+# datos
+malaria_data   <- read.csv("./Data/final_data/malaria_data.csv")
+malaria_data_v <- read.csv("./Data/final_data/malaria_data_v.csv")
+malaria_data_f <- read.csv("./Data/final_data/malaria_data_f.csv")
 ```
 
-# 2. Point estimation g-formula
-
-## Modelling confusor (1) -- formulas
-
 ```{r}
-
-f_river = lclu_natural_water ~ 1 + lclu_natural_water_lag + log_deforest_km2_lag + spei_06_dist+ prep_dist
-
-
-f_evi = evi_dist ~ 1 + log_deforest_km2_lag +spei_06_dist_lag +spei_06_dist +evi_dist_lag + areakm2_logging_cum_lag + area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
-
-
-f_temp = trange ~ 1 + trange_lag + log_deforest_km2_lag
-
-
-f_dr = spei_06_dist ~ 1 + spei_06_dist_lag + prep_dist + lst_dist + log_deforest_km2_lag
-
-
-f_prep = prep_dist ~ 1 + prep_dist_lag +  log_deforest_km2_lag
-
-
-f_human = lclu_urban ~ 1 + log_deforest_km2_lag + lclu_urban_lag + prop_migration + protected_area_total
-
-
-f_agromosaic = 
-  lclu_agromosaic ~ 1 + log_deforest_km2_lag + lclu_agromosaic_lag + prop_migration + protected_area_total + lclu_natural_water
-
-
-f_livestock = 
-  lclu_livestock ~ 1 + log_deforest_km2_lag + lclu_livestock_lag + prop_migration + protected_area_total
-
-
-f_agriculture = 
-  lclu_agriculture ~ 1 + log_deforest_km2_lag + lclu_agriculture_lag + prop_migration + protected_area_total + lclu_natural_water
-
-
-f_migration = prop_migration ~ 1 + prop_migration_lag + wi_prop + log_deforest_km2_lag
+# params
+n_mc    <- 5000
+B       <- 999
+n_cores <- max(1L, detectCores() - 3L)
+year_seq <- sort(unique(malaria_data$year))
+t0       <- min(year_seq)
+neighbors_fixed <- mean(malaria_data$log_mean_neighbors_deforest, na.rm = TRUE)
 ```
 
-## Modelling confusor (2) -- interated L
+```{r}
+# formulas
+f_evi       <- evi_dist ~ 1 + log_mapbiomas_total_def_km2_lag + prop_migration_lag + protected_area_total +
+                 cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                 protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_total_def_km2_lag
+f_temp      <- trange ~ 1 + trange_lag + log_mapbiomas_total_def_km2_lag
+f_dr        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_total_def_km2_lag
+f_prep      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_total_def_km2_lag
+f_migration <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_total_def_km2_lag + protected_area_total +
+                 cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+list_conf_formulas <- list(f_evi, f_temp, f_dr, f_prep, f_anthropic, f_migration)
+
+# Outcomes — MapBiomas
+f_y_mb_primary   <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_primary_km2_lag + log_mean_neighbors_deforest +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+f_y_mb_secondary <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_secondary_km2_lag + log_mean_neighbors_deforest +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+f_y_mb_total <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_total_def_km2_lag + log_mean_neighbors_deforest +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
 
 ```{r}
-# Opción 1: Usar mínimo y máximo observados
-deforest_values <- seq(
-  from = log(min(malaria_data_c$deforest_km2, na.rm = TRUE) + 1),  # Mínimo observado
-  to = log(max(malaria_data_c$deforest_km2, na.rm = TRUE) + 1),    # Máximo observado
-  length.out = 20                                                 # 20 puntos para la curva
+# grillas
+# MapBiomas
+a_grid_mb_primary <- seq(
+  quantile(malaria_data$log_mapbiomas_def_primary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data$log_mapbiomas_def_primary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
 )
 
+a_grid_mb_secondary <- seq(
+  quantile(malaria_data$log_mapbiomas_def_secondary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data$log_mapbiomas_def_secondary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
 
-# 2. CONFIGURACIÓN INICIAL
+a_grid_mb_total <- seq(
+  quantile(malaria_data$log_mapbiomas_total_def_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data$log_mapbiomas_total_def_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
 
-year_seq <- unique(malaria_data_c$year)
-sim_data_list <- list()  # Lista de listas: [[año]][[valor_deforest]]
+```
 
-# Lista de fórmulas de confusores (ajusta según tu modelo)
-list_conf <- c(f_river, f_evi, f_temp, f_dr, f_prep,
-               f_human, f_agromosaic, f_livestock,
-               f_agriculture, f_migration)
 
-# Variables que NO se actualizan en las simulaciones (ajusta según tu modelo)
-no_update_vars <- c("log_deforest_km2_lag", 
-                    "mean_neighbors_km2", 
-                    "log_mean_neighbors_deforest",
-                    "pop_landscan", "malaria_cases", 
-                    "total_miningkm2_lag", "area_oil_km2",
-                    "protected_area_total", "prop_area_ethnicity",
-                    "areakm2_logging_cum_lag", "prop_urbanization_lag", 
-                    "edu_prop_lag", "wi_prop_lag")
+# MALARIA TOTAL
 
-# 3. SIMULACIÓN: LOOP PRINCIPAL POR AÑO Y NIVEL DE EXPOSICIÓN
+## Bloque 1. Preparación de datos y modelos de confusores
 
+```{r}
+# mc_total
+district_ids <- unique(malaria_data$iddist)
+set.seed(123)
+sampled_ids  <- sample(district_ids, size = n_mc, replace = TRUE)
+mc_data <- bind_rows(lapply(seq_along(sampled_ids), function(j) {
+  malaria_data %>% filter(iddist == sampled_ids[j]) %>% mutate(mc_id = j)
+}))
+```
+
+```{r}
+# conf_models_total
+conf_models_by_year <- list()
 for (i in year_seq) {
-
-  data <- malaria_data_c %>% filter(year == i)
-  
-  # Inicializar lista para este año
-  sim_data_list[[as.character(i)]] <- list()
-  
-  # Loop sobre cada valor de deforestación
-  for (idx in seq_along(deforest_values)) {
-    
-    deforest_val <- deforest_values[idx]
-    
-    # Si no es el primer año, unir simulaciones del año anterior
-    if (i > min(as.numeric(as.character(year_seq)))) {
-      
-      data_prev <- sim_data_list[[as.character(i - 1)]][[idx]] %>% 
-        dplyr::select(iddist, ends_with(paste0("_sim_d", idx)))
-      
-      data_scenario <- left_join(data, data_prev, by = "iddist")
-      
-    } else {
-      # Primer año: usar data original
-      data_scenario <- data
-    }
-    
-    # -------------------------------------------------------------------------
-    # INTERVENCIÓN: FIJAR EXPOSICIÓN en el valor especificado
-    # -------------------------------------------------------------------------
-    # Fijamos directamente el valor de log(deforest) en la escala transformada
-    data_scenario <- data_scenario %>% 
-      mutate(
-        log_deforest_km2_lag = deforest_val,  # Valor directo en escala log
-        # Spillover: si todos tienen deforest_val, el promedio de vecinos también
-        mean_neighbors_km2 = exp(deforest_val) - 1,  # En km²
-        log_mean_neighbors_deforest = deforest_val    # En escala log (simplificado)
-      )
-    
-    # -------------------------------------------------------------------------
-    # SIMULAR CONFUNDIDORES bajo el régimen de intervención
-    # -------------------------------------------------------------------------
-    for (f in list_conf) {
-      
-      conf_name <- all.vars(f)[1]
-      var_name_sim <- paste0(conf_name, "_sim_d", idx)
-      
-      # Actualizar fórmula si no es el primer año
-      f_scenario <- f
-      
-      if (i > min(as.numeric(as.character(year_seq)))) {
-        outcome <- all.vars(f_scenario)[1]
-        predictors <- all.vars(f_scenario)[-1]
-        
-        # Reemplazar variables lag por sus versiones simuladas
-        predictors_updated <- sapply(predictors, function(p) {
-          if (p %in% no_update_vars) {
-            return(p)
-          } else {
-            return(gsub("_lag", paste0("_sim_d", idx), p))
-          }
-        })
-        
-        f_scenario <- as.formula(paste(outcome, "~", 
-                                       paste(predictors_updated, collapse = " + ")))
-      }
-      
-      # Ajustar modelo y simular valores
-      m_scenario <- glm(formula = f_scenario, data = data_scenario)
-      mu_scenario <- predict(m_scenario, newdata = data_scenario)
-      sigma_scenario <- sigma(m_scenario)
-      
-      data_scenario[[var_name_sim]] <- rnorm(nrow(data_scenario), 
-                                             mu_scenario, 
-                                             sigma_scenario)
-    }
-    
-    # Guardar este escenario
-    sim_data_list[[as.character(i)]][[idx]] <- data_scenario
-  }
-  
-  cat("  ✓ Completado año", i, "\n")
+  data_i <- malaria_data %>% filter(year == i)
+  conf_models_by_year[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
 }
-
-cat("\n✓ Simulaciones completadas\n\n")
-
-# ==============================================================================
-# 4. PREDECIR OUTCOME PARA CADA NIVEL DE EXPOSICIÓN
-# ==============================================================================
-
-cat("Prediciendo outcomes usando modelo pre-ajustado (m_ya)...\n")
-
-# NOTA: Se asume que existe un modelo pre-ajustado llamado 'm_ya'
-# Verificar que el modelo existe
-if (!exists("m_yc")) {
-  stop("Error: El modelo 'm_ya' no existe. Debes ajustarlo antes de ejecutar este código.")
-}
-
-# Combinar todos los años y escenarios en un solo dataset
-sim_data_all <- bind_rows(
-  lapply(year_seq, function(yr) {
-    bind_rows(
-      lapply(seq_along(deforest_values), function(idx) {
-        sim_data_list[[as.character(yr)]][[idx]] %>%
-          mutate(
-            deforest_level = deforest_values[idx],
-            deforest_km2 = exp(deforest_values[idx]) - 1,
-            scenario_id = idx
-          )
-      })
-    )
-  })
-)
-
-# Inicializar dataframe de resultados
-results_dose_response <- data.frame()
-
-# Para cada escenario, predecir outcome usando el modelo pre-ajustado
-for (idx in seq_along(deforest_values)) {
-  
-  data_scenario <- sim_data_all %>% filter(scenario_id == idx)
-  
-  # Crear dataset para predicción: renombrar variables simuladas a formato _lag
-  data_for_prediction <- data_scenario
-  
-  # Renombrar variables simuladas: _sim_d{idx} -> _lag
-  sim_vars <- grep(paste0("_sim_d", idx, "$"), names(data_scenario), value = TRUE)
-  
-  for (var in sim_vars) {
-    original_name <- gsub(paste0("_sim_d", idx, "$"), "_lag", var)
-    data_for_prediction[[original_name]] <- data_scenario[[var]]
-  }
-  
-  # NOTA: log_deforest_km2_lag ya está correctamente fijado en la intervención
-  
-  # Predecir casos esperados usando el modelo pre-ajustado
-  lambda <- predict(m_yc, newdata = data_for_prediction, type = "response", 
-                    allow.new.levels = TRUE)
-  
-  # Simular casos usando la distribución del modelo
-  # Extraer theta del modelo glmer.nb
-  theta_val <- getME(m_yc, "glmer.nb.theta")
-  
-  cases_sim <- rnbinom(n = length(lambda), 
-                       mu = lambda, 
-                       size = theta_val)
-  
-  # Agregar resultados por año
-  results_year <- data_scenario %>%
-    mutate(
-      cases_predicted = lambda,
-      cases_simulated = cases_sim
-    ) %>%
-    group_by(year) %>%
-    summarise(
-      deforest_km2 = first(deforest_km2),
-      deforest_level = first(deforest_level),
-      mean_cases = mean(cases_simulated),
-      total_cases = sum(cases_simulated),
-      total_population = sum(pop_landscan),
-      incidence_per_1000 = (sum(cases_simulated) / sum(pop_landscan)) * 1000,
-      .groups = "drop"
-    )
-  
-  results_dose_response <- bind_rows(results_dose_response, results_year)
-}
-
-cat("✓ Predicciones completadas\n\n")
-
 ```
 
 ```{r}
-results_dose_response %>%
-  group_by(deforest_km2, deforest_level) %>%
+# outcome_mb_primary_total
+outcome_models_mb_primary <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data %>% filter(year == i)
+  outcome_models_mb_primary[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_primary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_secondary_total
+outcome_models_mb_secondary <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data %>% filter(year == i)
+  outcome_models_mb_secondary[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_secondary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_total_total
+outcome_models_mb_total <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data %>% filter(year == i)
+  outcome_models_mb_total[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
+}
+```
+
+## Bloque 2. Curso natural
+
+```{r}
+# curso_natural
+set.seed(456)
+nc_obs_raw <- run_natural_course(
+  base_data = malaria_data, conf_models_by_year = conf_models_by_year,
+  outcome_models_by_year = outcome_models_mb_total,
+  year_seq = year_seq, t0 = t0, id_col = "iddist"
+)
+
+obs_mean <- malaria_data %>% filter(year > t0) %>% group_by(year) %>%
+  summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+
+natural_course_obs <- nc_obs_raw %>%
+  group_by(year) %>% summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+  left_join(obs_mean, by = "year")
+
+natural_course_obs %>% filter(!(year %in% c(2012, 2014, 2016))) %>%
   summarise(
-    mean_cases_predicted = mean(mean_cases),
-    sd_cases = sd(mean_cases),
-    se_cases = sd(mean_cases) / sqrt(n()),
-    lower_ci = mean_cases_predicted - 1.96 * se_cases,
-    upper_ci = mean_cases_predicted + 1.96 * se_cases,
-    .groups = "drop"
-  )  %>%
-  
-  ggplot(aes(x = deforest_km2, y = mean_cases_predicted)) +
-  # Banda de confianza (opcional)
-  geom_ribbon(aes(ymin = lower_ci, ymax = upper_ci), 
-              fill = "#3498db", alpha = 0.2) +
-  # Línea principal
-  geom_line(color = "#2c3e50", linewidth = 1.5) +
-  # Puntos en cada nivel
-  geom_point(color = "#2c3e50", shape = 21, stroke = 1.5) +
-  # Etiquetas
-  labs(
-    title = "Dosis-response: Deforestation-malaria",
-    x = "Deforestation (km²)",
-    y = "mean predicted cases"
-  ) +
-  # Tema
-  theme_minimal() +
-  theme(
-    plot.title = element_text(face = "bold", size = 15, hjust = 0),
-    plot.subtitle = element_text(size = 11, color = "gray30"),
-    axis.title = element_text(face = "bold"),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray90"),
-    plot.caption = element_text(hjust = 0, face = "italic", size = 9, color = "gray50")
-  )
+    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 3),
+    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1)
+  ) %>% print()
+```
+
+```{r}
+# nc_plot
+nat_long <- natural_course_obs %>%
+  pivot_longer(cols = c(mean_predicted, mean_observed), names_to = "name", values_to = "value")
+
+p_nat <- ggplot(nat_long,
+                aes(x = factor(year), y = value, color = name, group = name)) +
+  geom_point(size = 3) +
+  geom_line(linewidth = 0.7) +
+  scale_alpha_identity() +
+  scale_y_continuous(limits = c(0, 1500)) +
+  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+                     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")) +
+  labs(x = "Year", y = "Mean cases", color = NULL) +
+  theme_classic(base_size = 12) + theme(legend.position = "bottom")
+p_nat
+
+#ggsave("./figures/nc.png", dpi = 300, width = 9, height = 6)
 
 ```
 
-# Bootstrap 
+## Bloque 3. Curva dosis-respuesta — Estimación puntual
+
+### MapBiomas
 
 ```{r}
-boot_results <- run_bootstrap_v2(
-  data = malaria_data_c,
-  model = m_yc,
-  deforest_values = deforest_values,
-  list_conf = list_conf,
-  no_update_vars = no_update_vars,
-  n_boot = 500,
-  n_cores = 6,
-  seed = 123
-)
+# dr_mb_primary_total
+set.seed(789)
+dr_mb_primary <- run_dose_response(
+  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+  outcome_models_by_year = outcome_models_mb_primary,
+  a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_primary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+g_primary<-
+  ggplot(dr_mb_primary, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion primaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
 ```
 
-
 ```{r}
-boot_results$boot_summary %>%
-  
-  ggplot(aes(x = deforest_km2, y = mean_cases)) +
-  # Banda de confianza (opcional)
-  geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), 
-              fill = "#3498db", alpha = 0.2) +
-  # Línea principal
-  geom_line(color = "#2c3e50", linewidth = 1.5) +
-  # Puntos en cada nivel
-  geom_point(color = "#2c3e50", shape = 21, stroke = 1.5) +
-  # Etiquetas
-  labs(
-    title = "Dosis-response: Deforestation-malaria",
-    x = "Deforestation (km²)",
-    y = "mean predicted cases"
-  )
+# dr_mb_secondary_total
+set.seed(789)
+dr_mb_secondary <- run_dose_response(
+  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+  outcome_models_by_year = outcome_models_mb_secondary,
+  a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_secondary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+g_secondary<-
+  ggplot(dr_mb_secondary, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas secondary — malaria total") +
+  theme_minimal(base_size = 12)
 ```
 
-
 ```{r}
-ggplot(boot_results$boot_summary, aes(x = deforest_km2, y = mean_cases)) +
+p_def_type<-
+  bind_rows(dr_mb_primary %>% mutate(type = "primary"),
+dr_mb_secondary %>% mutate(type = "secondary")) %>%
+
+  ggplot(aes(x = deforest_km2,y = mean_cases, group = type, color = type)) +
   geom_point() +
-  geom_smooth(method = "lm", se = FALSE, color = "red") +
-  geom_smooth(method = "loess", se = FALSE, color = "blue")
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  scale_color_manual(
+    values = c("primary" = "steelblue", "secondary" = "tomato"),
+    labels = c('primary' = "Primary", 'secondary' = "Secondary")
+  ) +
+  labs(
+    x     = "Cumulative deforestation lag (km²)",
+    y     = "Predicted cases (mean)",
+    color = "Deforestation \nby forest type"
+  ) +
+  theme(legend.position = "bottom") +
+  theme_classic(base_size = 12) +
+  theme(legend.position = "bottom") +
+
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    # Panel
+    panel.grid       = element_blank(),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background  = element_rect(fill = "white", color = NA),
+
+    # Leyenda
+    legend.position      = "bottom",
+    legend.title         = element_text(face = "bold", size = 10),
+    legend.text          = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4),
+
+    # Márgenes generales
+    plot.margin = margin(10, 15, 8, 10)
+  )
+
+p_def_type
+```
+
+```{r}
+# dr_mb_total_total
+set.seed(789)
+dr_mb_total <- run_dose_response(
+  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+  outcome_models_by_year = outcome_models_mb_total,
+  a_grid = a_grid_mb_total, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_total_def_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_total, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion total (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas total — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+### Subanalyses — sensibilidad por exclusión de años iniciales
+
+```{r}
+# sub_configs
+sub_configs <- list(
+  list(label = "Excl. 2010-2011", drop = 2010:2011),
+  list(label = "Excl. 2010-2012", drop = 2010:2012),
+  list(label = "Excl. 2010-2013", drop = 2010:2013),
+  list(label = "Excl. 2010-2014", drop = 2010:2014)
+)
+panel_order <- c("Excl. 2010-2011", "Excl. 2010-2012", "Excl. 2010-2013", "Excl. 2010-2014")
+
+nc_sub_list <- list()
+dr_sub_list <- list()
+
+for (cfg in sub_configs) {
+  ys   <- year_seq[!year_seq %in% cfg$drop]
+  t0_i <- min(ys)
+
+  set.seed(456)
+  nc_raw_i <- run_natural_course_sub(
+    base_data = malaria_data, conf_models_by_year = conf_models_by_year,
+    outcome_models_by_year = outcome_models_mb_total,
+    year_seq = ys, t0 = t0_i, id_col = "iddist"
+  )
+  obs_i <- malaria_data %>% filter(year %in% ys, year > t0_i) %>% group_by(year) %>%
+    summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+
+  nc_sub_list[[cfg$label]] <- nc_raw_i %>%
+    group_by(year) %>% summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+    left_join(obs_i, by = "year") %>% mutate(version = cfg$label)
+
+  set.seed(789)
+  dr_sub_list[[cfg$label]] <- run_dose_response(
+    mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+    outcome_models_by_year = outcome_models_mb_total,
+    a_grid = a_grid_mb_total, neighbors_fixed = neighbors_fixed,
+    year_seq = ys, t0 = t0_i,
+    exposure_var = "log_mapbiomas_total_def_km2_lag"
+  ) %>% mutate(version = cfg$label)
+}
+
+nc_sub_df <- bind_rows(nc_sub_list)
+dr_sub_df <- bind_rows(dr_sub_list)
+```
+
+```{r}
+# plot_sub_nc
+nc_sub_metrics <- nc_sub_df %>%
+  group_by(version) %>%
+  summarise(
+    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 2),
+    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1),
+    .groups = "drop"
+  ) %>%
+  mutate(version = factor(version, levels = panel_order),
+         label   = paste0("r = ", cor, "  |  RMSE = ", rmse))
+
+nc_sub_df %>%
+  mutate(version = factor(version, levels = panel_order)) %>%
+  pivot_longer(cols = c(mean_predicted, mean_observed), names_to = "name", values_to = "value") %>%
+  ggplot(aes(x = factor(year), y = value, color = name)) +
+  geom_point(size = 2.5) +
+  geom_text(data = nc_sub_metrics, aes(x = Inf, y = Inf, label = label),
+            inherit.aes = FALSE, hjust = 1.05, vjust = 1.6, size = 3, color = "gray25") +
+  facet_wrap(~version, ncol = 2, scales = "free_x") +
+  scale_color_manual(values = c("mean_predicted" = "red3", "mean_observed" = "blue3"),
+                     labels = c("mean_predicted" = "Predicho", "mean_observed" = "Observado")) +
+  labs(x = "Year", y = "Mean cases", title = "Natural course — subanalyses", color = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", strip.text = element_text(face = "bold"))
+```
+
+```{r}
+# plot_sub_dr
+dr_sub_df %>%
+  mutate(version = factor(version, levels = panel_order)) %>%
+  ggplot(aes(x = exp(a_grid), y = mean_cases, color = version)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion MapBiomas total (km²)", y = "Casos predichos",
+       title = "Dose-response — subanalyses", color = NULL) +
+  theme_minimal(base_size = 12) + theme(legend.position = "bottom")
+```
+
+## Bloque 4. Bootstrap
+
+```{r}
+# bootstrap_mb_primary_total
+set.seed(456)
+boot_list_mb_primary <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_primary,
+                year_seq, t0, district_ids, n_mc, malaria_data,
+                exposure_var = "log_mapbiomas_def_primary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_primary <- do.call(rbind, boot_list_mb_primary)
+```
+
+
+```{r}
+# bootstrap_mb_primary_total
+dr_mb_primary_ci <- dr_mb_primary %>%
+  mutate(ci_lower = apply(boot_matrix_mb_primary, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_primary, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+```{r}
+# bootstrap_mb_primary_total
+ggplot(dr_mb_primary_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# bootstrap_mb_secondary_total
+set.seed(456)
+boot_list_mb_secondary <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_secondary,
+                year_seq, t0, district_ids, n_mc, malaria_data,
+                exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_secondary <- do.call(rbind, boot_list_mb_secondary)
+```
+
+
+```{r}
+# bootstrap_mb_secondary_total
+dr_mb_secondary_ci <- dr_mb_secondary %>%
+  mutate(ci_lower = apply(boot_matrix_mb_secondary, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_secondary, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+
+```{r}
+# bootstrap_mb_secondary_total
+ggplot(dr_mb_secondary_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas secondary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+prim_second_curve<-
+  bind_rows(dr_mb_primary_ci %>% mutate(type = "Primary forest"),
+dr_mb_secondary_ci %>% mutate(type = "Secondary forest")) %>%
+  filter(
+    deforest_km2 <= 6.5
+  ) %>% 
+
+  ggplot(aes(x = deforest_km2,y = mean_cases, ymin = ci_lower, ymax = ci_upper, group = type)) +
+  geom_ribbon(alpha = .2, aes(fill= type), linetype = 0) +
+  geom_line(linewidth = 0.9, aes(col = type)) +
+
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.05))) +
+  ggsci::scale_color_lancet() +
+  ggsci::scale_fill_lancet() +
+  labs(
+    x     = "Cumulative deforestation lag (km²)",
+    y     = "Predicted cases (mean)",
+    color = "Deforested\n area type",
+    fill = "Deforested\n area type"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    # Leyenda
+    legend.position      = "bottom",
+    legend.title         = element_text(face = "bold", size = 10),
+    legend.text          = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+```
+
+## Bloque 4b. Riesgos contrafactuales
+
+```{r}
+# riesgos_total
+ref_colprim <- which.min(dr_mb_primary$deforest_km2)
+
+# RR dentro de cada iteración bootstrap
+rr_matrix <- boot_matrix_mb_primary / boot_matrix_mb_primary[, ref_colprim]
+
+# Resumir
+rr_ci_primary <- dr_mb_primary %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  )
+
+rr_ci_primary %>%
+  ggplot(aes(x = deforest_km2, y = RR_mean, ymax = RR_upper, ymin = RR_lower)) +
+  geom_ribbon(alpha = .5) +
+  geom_line() +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "RR",
+    x = "Deforestation in primary forest (km²)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+```
+
+
+```{r}
+# riesgos_total
+# Referencia: columna con el mínimo valor medio predicho
+ref_col <- which.min(dr_mb_secondary$deforest_km2)
+
+# RR dentro de cada iteración bootstrap
+rr_matrix <- boot_matrix_mb_secondary / boot_matrix_mb_secondary[, ref_col]
+
+# Resumir
+rr_ci_secondary <- dr_mb_secondary %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  )
+
+rr_ci_secondary %>%
+
+  ggplot(aes(x = deforest_km2, y = RR_mean, ymin = RR_lower, ymax = RR_upper)) +
+  geom_ribbon(alpha = .5) +
+  geom_line() +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "RR",
+    x = "Deforestation in primary forest (km²)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+
+
+```
+
+## Bloque 5. GAM
+
+```{r}
+# gam_mb_primary_total
+gam_mb_primary <- gam(mean_cases ~ s(deforest_km2, k = 4),
+                      data = dr_mb_primary_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_primary)
+plot(gam_mb_primary, shade = TRUE)
+
+deriv_mb_primary <- derivatives(gam_mb_primary)
+
+deriv_prim <-
+  ggplot(deriv_mb_primary, aes(x = deforest_km2, y = .derivative)) +
+  geom_line(color = "#00468BFF",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#00468BFF", alpha = 0.2) +
+  #geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "Rate of change in malaria cases",
+    x = "Deforestation in primary forest (km²)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+```
+
+```{r}
+# gam_mb_secondary_total
+gam_mb_secondary <- gam(mean_cases ~ s(deforest_km2, k = 10),
+                        data = dr_mb_secondary_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_secondary)
+plot(gam_mb_secondary, shade = TRUE)
+
+deriv_mb_secondary <- derivatives(gam_mb_secondary)
+
+deriv_second<-
+  ggplot(deriv_mb_secondary, aes(x = deforest_km2, y = .derivative)) +
+  geom_line(color = "#ED0000FF",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#ED0000FF", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "Rate of change in malaria cases",
+    x = "Deforestation in primary forest (km²)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+
+
+```
+
+```{r}
+library(cowplot)
+
+plot_grid(
+  prim_second_curve,
+deriv_prim,
+deriv_second,
+
+nrow = 1,
+labels = c("a","b","c")
+)
+
+#ggsave("./figures/boot_prim_sec.png", dpi = 300, bg = "white", width = 15, height = 5)
+```
+
+
+# P. VIVAX
+
+## Bloque 1. Preparación de datos y modelos de confusores
+
+```{r}
+# mc_vivax
+district_ids_v <- unique(malaria_data_v$iddist)
+set.seed(123)
+sampled_ids_v  <- sample(district_ids_v, size = n_mc, replace = TRUE)
+mc_data_v <- bind_rows(lapply(seq_along(sampled_ids_v), function(j) {
+  malaria_data_v %>% filter(iddist == sampled_ids_v[j]) %>% mutate(mc_id = j)
+}))
+```
+
+```{r}
+# conf_models_vivax
+conf_models_by_year_v <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  conf_models_by_year_v[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# outcome_geo_vivax
+outcome_models_by_year_v <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  outcome_models_by_year_v[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_year, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_primary_vivax
+outcome_models_mb_primary_v <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  outcome_models_mb_primary_v[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_primary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_secondary_vivax
+outcome_models_mb_secondary_v <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  outcome_models_mb_secondary_v[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_secondary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_total_vivax
+outcome_models_mb_total_v <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  outcome_models_mb_total_v[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
+}
+```
+
+## Bloque 3. Curva dosis-respuesta — Estimación puntual
+
+```{r}
+# dr_mb_primary_vivax
+set.seed(789)
+dr_mb_primary_v <- run_dose_response(
+  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_v,
+  outcome_models_by_year = outcome_models_mb_primary_v,
+  a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_primary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_primary_v, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion primaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — P. vivax") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# dr_mb_secondary_vivax
+set.seed(789)
+dr_mb_secondary_v <- run_dose_response(
+  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_v,
+  outcome_models_by_year = outcome_models_mb_secondary_v,
+  a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_secondary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_secondary_v, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas secondary — P. vivax") +
+  theme_minimal(base_size = 12)
+```
+
+## Bloque 4. Bootstrap
+
+```{r}
+# bootstrap_mb_primary_vivax
+set.seed(456)
+boot_list_mb_primary_v <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_primary,
+                year_seq, t0, district_ids_v, n_mc, malaria_data_v,
+                exposure_var = "log_mapbiomas_def_primary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_primary_v <- do.call(rbind, boot_list_mb_primary_v)
+
+dr_mb_primary_ci_v <- dr_mb_primary_v %>%
+  mutate(ci_lower = apply(boot_matrix_mb_primary_v, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_primary_v, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+```{r}
+# bootstrap_mb_secondary_vivax
+set.seed(456)
+boot_list_mb_secondary_v <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_secondary,
+                year_seq, t0, district_ids_v, n_mc, malaria_data_v,
+                exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_secondary_v <- do.call(rbind, boot_list_mb_secondary_v)
+
+dr_mb_secondary_ci_v <- dr_mb_secondary_v %>%
+  mutate(ci_lower = apply(boot_matrix_mb_secondary_v, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_secondary_v, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+## Bloque 5. GAM
+
+```{r}
+# gam_mb_primary_vivax
+gam_mb_primary_v <- gam(mean_cases ~ s(deforest_km2, k = 10),
+                        data = dr_mb_primary_ci_v %>% as_tibble(), method = "REML")
+gam.check(gam_mb_primary_v)
+plot(gam_mb_primary_v, shade = TRUE)
+
+deriv_mb_primary_v <- derivatives(gam_mb_primary_v)
+ggplot(deriv_mb_primary_v, aes(x = deforest_km2, y = .derivative)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  labs(y = "Efecto marginal", x = "Deforestacion primaria (km²)",
+       title = "GAM — MapBiomas primary | P. vivax") +
+  theme_minimal()
+```
+
+```{r}
+# gam_mb_secondary_vivax
+gam_mb_secondary_v <- gam(mean_cases ~ s(deforest_km2, k = 12),
+                           data = dr_mb_secondary_ci_v %>% as_tibble(), method = "REML")
+gam.check(gam_mb_secondary_v)
+plot(gam_mb_secondary_v, shade = TRUE)
+
+deriv_mb_secondary_v <- derivatives(gam_mb_secondary_v)
+ggplot(deriv_mb_secondary_v, aes(x = deforest_km2, y = .derivative)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  labs(y = "Efecto marginal", x = "Deforestacion secundaria (km²)",
+       title = "GAM — MapBiomas secondary | P. vivax") +
+  theme_minimal()
+```
+
+# P. FALCIPARUM
+
+## Bloque 1. Preparación de datos y modelos de confusores
+
+```{r}
+# mc_falciparum
+district_ids_f <- unique(malaria_data_f$iddist)
+set.seed(123)
+sampled_ids_f  <- sample(district_ids_f, size = n_mc, replace = TRUE)
+mc_data_f <- bind_rows(lapply(seq_along(sampled_ids_f), function(j) {
+  malaria_data_f %>% filter(iddist == sampled_ids_f[j]) %>% mutate(mc_id = j)
+}))
+```
+
+```{r}
+# conf_models_falciparum
+conf_models_by_year_f <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  conf_models_by_year_f[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# outcome_geo_falciparum
+outcome_models_by_year_f <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  outcome_models_by_year_f[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_year, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_primary_falciparum
+outcome_models_mb_primary_f <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  outcome_models_mb_primary_f[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_primary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_secondary_falciparum
+outcome_models_mb_secondary_f <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  outcome_models_mb_secondary_f[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_secondary, data = data_i, family = nbinom1())
+}
+```
+
+```{r}
+# outcome_mb_total_falciparum
+outcome_models_mb_total_f <- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  outcome_models_mb_total_f[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
+}
+```
+
+## Bloque 3. Curva dosis-respuesta — Estimación puntual
+
+```{r}
+# dr_mb_primary_falciparum
+set.seed(789)
+dr_mb_primary_f <- run_dose_response(
+  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_f,
+  outcome_models_by_year = outcome_models_mb_primary_f,
+  a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_primary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_primary_f, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion primaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — P. falciparum") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# dr_mb_secondary_falciparum
+set.seed(789)
+dr_mb_secondary_f <- run_dose_response(
+  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_f,
+  outcome_models_by_year = outcome_models_mb_secondary_f,
+  a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
+  year_seq = year_seq, t0 = t0,
+  exposure_var = "log_mapbiomas_def_secondary_km2_lag"
+) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_secondary_f, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas secondary — P. falciparum") +
+  theme_minimal(base_size = 12)
+```
+
+
+## Bloque 4. Bootstrap
+
+```{r}
+# bootstrap_mb_primary_falciparum
+set.seed(456)
+boot_list_mb_primary_f <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_primary,
+                year_seq, t0, district_ids_f, n_mc, malaria_data_f,
+                exposure_var = "log_mapbiomas_def_primary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_primary_f <- do.call(rbind, boot_list_mb_primary_f)
+
+dr_mb_primary_ci_f <- dr_mb_primary_f %>%
+  mutate(ci_lower = apply(boot_matrix_mb_primary_f, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_primary_f, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+```{r}
+# bootstrap_mb_secondary_falciparum
+set.seed(456)
+boot_list_mb_secondary_f <- mclapply(seq_len(B), function(b)
+  one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
+                list_conf_formulas, f_y_mb_secondary,
+                year_seq, t0, district_ids_f, n_mc, malaria_data_f,
+                exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+
+boot_matrix_mb_secondary_f <- do.call(rbind, boot_list_mb_secondary_f)
+
+dr_mb_secondary_ci_f <- dr_mb_secondary_f %>%
+  mutate(ci_lower = apply(boot_matrix_mb_secondary_f, 2, quantile, 0.025, na.rm = TRUE),
+         ci_upper = apply(boot_matrix_mb_secondary_f, 2, quantile, 0.975, na.rm = TRUE))
+```
+
+
+## Bloque 5. GAM
+
+```{r}
+# gam_mb_primary_falciparum
+gam_mb_primary_f <- gam(mean_cases ~ s(deforest_km2, k = 10),
+                        data = dr_mb_primary_ci_f %>% as_tibble(), method = "REML")
+summary(gam_mb_primary_f)
+plot(gam_mb_primary_f, shade = TRUE)
+
+deriv_mb_primary_f <- derivatives(gam_mb_primary_f)
+ggplot(deriv_mb_primary_f, aes(x = deforest_km2, y = .derivative)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  labs(y = "Efecto marginal", x = "Deforestacion primaria (km²)",
+       title = "GAM — MapBiomas primary | P. falciparum") +
+  theme_minimal()
+```
+
+```{r}
+# gam_mb_secondary_falciparum
+gam_mb_secondary_f <- gam(mean_cases ~ s(deforest_km2, k = 10),
+                           data = dr_mb_secondary_ci_f %>% as_tibble(), method = "REML")
+summary(gam_mb_secondary_f)
+plot(gam_mb_secondary_f, shade = TRUE)
+
+deriv_mb_secondary_f <- derivatives(gam_mb_secondary_f)
+ggplot(deriv_mb_secondary_f, aes(x = deforest_km2, y = .derivative)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  labs(y = "Efecto marginal", x = "Deforestacion secundaria (km²)",
+       title = "GAM — MapBiomas secondary | P. falciparum") +
+  theme_minimal()
+```
+
+
+```{r}
+# save_data
+## both
+write.csv(boot_matrix_mb_primary,     "./Data/final_data/boot_matrix_mb_primary.csv",             row.names = FALSE)
+write.csv(dr_mb_primary_ci,           "./Data/final_data/dr_mb_primary_ci.csv",                   row.names = FALSE)
+write.csv(boot_matrix_mb_secondary,   "./Data/final_data/boot_matrix_mb_secondary.csv",           row.names = FALSE)
+write.csv(dr_mb_secondary_ci,         "./Data/final_data/dr_mb_secondary_ci.csv",                 row.names = FALSE)
+## p. vivax
+write.csv(boot_matrix_mb_primary_v,   "./Data/final_data/boot_matrix_mb_primary_vivax.csv",       row.names = FALSE)
+write.csv(dr_mb_primary_ci_v,         "./Data/final_data/dr_mb_primary_ci_vivax.csv",             row.names = FALSE)
+write.csv(boot_matrix_mb_secondary_v, "./Data/final_data/boot_matrix_mb_secondary_vivax.csv",     row.names = FALSE)
+write.csv(dr_mb_secondary_ci_v,       "./Data/final_data/dr_mb_secondary_ci_vivax.csv",           row.names = FALSE)
+## p. falciparum
+write.csv(boot_matrix_mb_primary_f,   "./Data/final_data/boot_matrix_mb_primary_falciparum.csv",  row.names = FALSE)
+write.csv(dr_mb_primary_ci_f,         "./Data/final_data/dr_mb_primary_ci_falciparum.csv",        row.names = FALSE)
+write.csv(boot_matrix_mb_secondary_f, "./Data/final_data/boot_matrix_mb_secondary_falciparum.csv",row.names = FALSE)
+write.csv(dr_mb_secondary_ci_f,       "./Data/final_data/dr_mb_secondary_ci_falciparum.csv",      row.names = FALSE)
+```
+
+```{r}
+
 ```
 

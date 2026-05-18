@@ -1,0 +1,286 @@
+---
+title: "G-formula: Deforestación y Malaria — Exposición Categórica"
+output: html_document
+date: "2025-09-10"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r libraries}
+library(tidyverse)
+library(parallel)
+library(glmmTMB)
+
+source("./_functions.R")
+```
+
+
+# 1. Datos
+# Preparados en 0.data_prep.Rmd
+
+```{r datos}
+malaria_data   <- read.csv("./Data/final_data/malaria_data.csv")
+malaria_data_v <- read.csv("./Data/final_data/malaria_data_v.csv")
+malaria_data_f <- read.csv("./Data/final_data/malaria_data_f.csv")
+```
+
+
+# 2. Funciones auxiliares
+
+```{r funciones}
+# replace_lags_with_sim, run_natural_course y one_boot_iter definidas en functions.R
+replace_lags_with_sim <- function(df, suffix) {
+  sim_cols <- grep(paste0(suffix, "$"), names(df), value = TRUE)
+  for (sv in sim_cols) {
+    lag_col <- sub(paste0(suffix, "$"), "_lag", sv)
+    if (lag_col %in% names(df)) df[[lag_col]] <- df[[sv]]
+  }
+  df
+}
+```
+
+
+# 3. Muestra Monte Carlo
+
+```{r mc_sample}
+n_mc         <- 5000
+district_ids <- unique(malaria_data$iddist)
+set.seed(123)
+sampled_ids  <- sample(district_ids, size = n_mc, replace = TRUE)
+
+mc_data <- bind_rows(
+  lapply(seq_along(sampled_ids), function(j) {
+    malaria_data %>%
+      filter(iddist == sampled_ids[j]) %>%
+      mutate(mc_id = j)
+  })
+)
+```
+
+
+# 4. Fórmulas
+
+```{r formulas}
+f_evi = evi_dist ~ 1 + deforest_cat_lag + spei_24_dist_lag + spei_24_dist + evi_dist_lag +
+  cambio_antropico_notala + cambio_antropico_notala_lag +
+  area_oil_km2 + prep_dist_lag + prep_dist + protected_area_total
+
+f_temp = trange ~ 1 + trange_lag + deforest_cat_lag
+
+f_dr = spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist + trange + deforest_cat_lag
+
+f_prep = prep_dist ~ 1 + prep_dist_lag + deforest_cat_lag
+
+f_anthropic =
+  cambio_antropico_notala ~ 1 + deforest_cat_lag + cambio_antropico_notala_lag +
+  prop_migration + protected_area_total
+
+f_migration = prop_migration ~ 1 + deforest_cat_lag + spei_24_dist + edu_prop +
+  evi_dist + prop_migration_lag + trange + wi_prop
+
+list_conf_formulas <- list(
+  f_evi, f_temp, f_dr, f_prep, f_anthropic, f_migration
+)
+
+f_y_year <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  deforest_cat_lag +
+  prop_neighbors_deforested +
+  trange_lag +
+  prep_dist_lag +
+  area_oil_km2 +
+  protected_area_total +
+  edu_prop_lag +
+  wi_prop_lag +
+  evi_dist_lag +
+  spei_24_dist_lag +
+  prop_migration_lag +
+  cambio_antropico_notala_lag
+```
+
+
+# 5. Pre-ajuste de modelos por año
+
+```{r modelos_por_ano}
+year_seq <- sort(unique(malaria_data$year))
+t0       <- min(year_seq)
+
+conf_models_by_year    <- list()
+outcome_models_by_year <- list()
+
+for (i in year_seq) {
+
+  data_obs_i <- malaria_data %>% filter(year == i)
+
+  conf_models_by_year[[as.character(i)]] <- lapply(list_conf_formulas, function(f) {
+    glm(f, data = data_obs_i)
+  })
+
+  if (i > t0) {
+    outcome_models_by_year[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_year, data = data_obs_i)
+  }
+}
+```
+
+
+# 6. G-formula — Estimación puntual (A=0 vs A=1)
+
+```{r gformula_puntual}
+simulate_scenario <- function(a_val, spill_val) {
+
+  mc_sim_a  <- list()
+  pred_list <- list()
+
+  for (i in year_seq) {
+
+    mc_i <- mc_data %>% filter(year == i)
+
+    if (i == t0) {
+      mc_a <- mc_i
+    } else {
+      prev_sim <- mc_sim_a[[as.character(i - 1)]] %>%
+        dplyr::select(mc_id, ends_with("_sim_a"))
+      mc_a <- left_join(mc_i, prev_sim, by = "mc_id")
+    }
+
+    mc_a <- mc_a %>% mutate(
+      deforest_cat_lag          = a_val,
+      prop_neighbors_deforested = spill_val
+    )
+
+    for (m_conf in conf_models_by_year[[as.character(i)]]) {
+      conf_name  <- all.vars(formula(m_conf))[1]
+      sigma_conf <- sigma(m_conf)
+      var_a      <- paste0(conf_name, "_sim_a")
+      nd_a       <- if (i > t0) replace_lags_with_sim(mc_a, "_sim_a") else mc_a
+      mu_a       <- tryCatch(predict(m_conf, newdata = nd_a), error = function(e) NULL)
+      if (!is.null(mu_a))
+        mc_a[[var_a]] <- rnorm(nrow(mc_a), mu_a, sigma_conf)
+    }
+
+    mc_sim_a[[as.character(i)]] <- mc_a
+
+    if (i > t0) {
+      m_y_i <- outcome_models_by_year[[as.character(i)]]
+      nd_y  <- replace_lags_with_sim(mc_a, "_sim_a")
+
+      pred_list[[as.character(i)]] <- tibble(
+        mc_id  = mc_a$mc_id,
+        year   = i,
+        pred_y = tryCatch(
+          predict(m_y_i, newdata = nd_y, type = "response"),
+          error = function(e) rep(NA_real_, nrow(mc_a))
+        )
+      )
+    }
+  }
+
+  bind_rows(pred_list)
+}
+
+preds_a1 <- simulate_scenario(a_val = 1, spill_val = 1)
+preds_a0 <- simulate_scenario(a_val = 0, spill_val = 0)
+
+mean_a1 <- mean(preds_a1$pred_y, na.rm = TRUE)
+mean_a0 <- mean(preds_a0$pred_y, na.rm = TRUE)
+
+gformula_results <- tibble(
+  scenario   = c("A=0 (sin deforestacion)", "A=1 (con deforestacion)"),
+  mean_cases = c(mean_a0, mean_a1),
+  RD         = c(NA_real_, mean_a1 - mean_a0),
+  RR         = c(NA_real_, mean_a1 / mean_a0)
+)
+
+print(gformula_results %>% mutate(across(where(is.numeric), ~round(.x, 3))))
+```
+
+```{r plot_gformula}
+gformula_results %>%
+  filter(!is.na(RD)) %>%
+  bind_rows(tibble(scenario = "A=0 (sin deforestacion)",
+                   mean_cases = mean_a0, RD = 0, RR = 1)) %>%
+  ggplot(aes(x = scenario, y = mean_cases, fill = scenario)) +
+  geom_col(width = 0.5, show.legend = FALSE) +
+  geom_text(aes(label = round(mean_cases, 1)), vjust = -0.5) +
+  labs(x = NULL, y = "Casos predichos (promedio)",
+       title = "G-formula: efecto causal de la deforestacion") +
+  theme_minimal(base_size = 12)
+```
+
+
+# 7. Curso natural — Validación del modelo
+
+```{r curso_natural}
+# (A) Curso natural sobre muestra MC
+nc_mc_raw <- run_natural_course(
+  base_data              = mc_data,
+  conf_models_by_year    = conf_models_by_year,
+  outcome_models_by_year = outcome_models_by_year,
+  year_seq = year_seq, t0 = t0, id_col = "mc_id"
+)
+
+# (B) Curso natural sobre datos observados
+nc_obs_raw <- run_natural_course(
+  base_data              = malaria_data,
+  conf_models_by_year    = conf_models_by_year,
+  outcome_models_by_year = outcome_models_by_year,
+  year_seq = year_seq, t0 = t0, id_col = "iddist"
+)
+
+obs_mean <- malaria_data %>%
+  filter(year > t0) %>%
+  group_by(year) %>%
+  summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+
+natural_course_mc <- nc_mc_raw %>%
+  group_by(year) %>%
+  summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+  left_join(obs_mean, by = "year") %>%
+  mutate(version = "MC (n=5000)")
+
+natural_course_obs <- nc_obs_raw %>%
+  group_by(year) %>%
+  summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+  left_join(obs_mean, by = "year") %>%
+  mutate(version = "Observada (n=53)")
+
+natural_course <- bind_rows(natural_course_mc, natural_course_obs)
+```
+
+```{r plot_curso_natural}
+nat_long <- natural_course %>%
+  pivot_longer(cols = c(mean_predicted, mean_observed),
+               names_to = "name", values_to = "value") %>%
+  filter(version != "MC (n=5000)")
+
+cor_labels <- natural_course %>%
+  group_by(version) %>%
+  summarise(
+    cor = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 2),
+    .groups = "drop"
+  ) %>%
+  mutate(label = paste0(version, ": r=", cor)) %>%
+  pull(label) %>%
+  paste(collapse = " | ")
+
+ggplot(nat_long, aes(x = factor(year), y = value,
+                     color = name, shape = version)) +
+  geom_point(size = 3) +
+  scale_color_manual(
+    values = c("mean_predicted" = "#d7191c", "mean_observed" = "#1a9641"),
+    labels = c("mean_predicted" = "Predicho", "mean_observed" = "Observado")
+  ) +
+  scale_shape_manual(values = c("MC (n=5000)" = 16, "Observada (n=53)" = 17)) +
+  labs(
+    x        = "Year",
+    y        = "Mean cases",
+    title    = "Natural course – 2011-2020",
+    subtitle = cor_labels,
+    color    = NULL,
+    shape    = "Version"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
