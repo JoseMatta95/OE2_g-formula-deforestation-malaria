@@ -1,0 +1,569 @@
+---
+title: "Untitled"
+output: html_document
+date: "2026-05-20"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(mgcv)
+library(gratia)
+```
+
+```{r}
+boot_primary_total <- read.csv("./Data/final_data/boot_matrix_mb_primary.csv") %>% as.matrix()
+primary_total_ci <- read.csv("./Data/final_data/dr_mb_primary_ci.csv")
+
+boot_secondary_total <- read.csv("./Data/final_data/boot_matrix_mb_secondary.csv") %>% as.matrix()
+secondary_total_ci <- read.csv("./Data/final_data/dr_mb_secondary_ci.csv")
+```
+
+# Total malaria cases
+
+##  Dosis-response
+```{r}
+# bootstrap_mb_primary_total
+ggplot(primary_total_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# bootstrap_mb_secondary_total
+ggplot(secondary_total_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas secondary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+```{r}
+prim_second_curve<-
+  bind_rows(primary_total_ci %>% mutate(type = "Primary forest"),
+secondary_total_ci %>% mutate(type = "Secondary forest")) %>%
+  filter(
+    deforest_km2 <= 6.5
+  ) %>%
+  mutate(
+    def_ha = round(deforest_km2*100,1)
+  ) %>% 
+
+  ggplot(aes(x = def_ha,y = mean_cases, ymin = ci_lower, ymax = ci_upper, group = type)) +
+  geom_ribbon(alpha = .2, aes(fill= type), linetype = 0) +
+  geom_line(linewidth = 0.9, aes(col = type)) +
+
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.05))) +
+  
+  scale_color_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+    scale_fill_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+  #ggsci::scale_color_lancet() +
+  #ggsci::scale_fill_lancet() +
+  labs(
+    x     = "Deforestation (ha)",
+    y     = "Predicted malaria cases (mean)",
+    color = "Deforested\n area type",
+    fill = "Deforested\n area type"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    # Leyenda
+    legend.position      = "bottom",
+    legend.title         = element_text(face = "bold", size = 10),
+    legend.text          = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+prim_second_curve
+```
+
+## GAMs
+```{r}
+# gam_mb_primary_total
+gam_mb_primary <- gam(mean_cases ~ s(deforest_km2, k = 8),
+                      data = primary_total_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_primary)
+
+
+
+deriv_mb_primary <- derivatives(gam_mb_primary) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_prim <-
+  ggplot(deriv_mb_primary, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#4f5b95", alpha = 0.2) +
+  #geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in primary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_prim
+```
+
+```{r}
+# gam_mb_secondary_total
+gam_mb_secondary <- gam(mean_cases ~ s(deforest_km2, k = 14),
+                        data = secondary_total_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_secondary)
+plot(gam_mb_secondary, shade = TRUE)
+
+deriv_mb_secondary <- derivatives(gam_mb_secondary) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_second<-
+  ggplot(deriv_mb_secondary, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 700, by = 150),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in secondary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_second
+```
+```{r}
+library(cowplot)
+
+plot_grid(
+  prim_second_curve,
+deriv_prim,
+deriv_second,
+
+nrow = 1,
+labels = c("a","b","c")
+)
+
+ggsave("./figures/boot_prim_sec.png", dpi = 300, bg = "white", width = 15, height = 5)
+```
+
+# P. vivax
+
+```{r}
+boot_primary_vivax <- read.csv("./Data/final_data/boot_matrix_mb_primary_vivax.csv") %>% as.matrix()
+primary_vivax_ci <- read.csv("./Data/final_data/dr_mb_primary_ci_vivax.csv")
+
+boot_secondary_vivax <- read.csv("./Data/final_data/boot_matrix_mb_secondary_vivax.csv") %>% as.matrix()
+secondary_vivax_ci <- read.csv("./Data/final_data/dr_mb_secondary_ci_vivax.csv")
+```
+
+##  Dosis-response
+```{r}
+# bootstrap_mb_primary_vivax
+ggplot(primary_vivax_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# bootstrap_mb_secondary_vivax
+ggplot(secondary_vivax_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+prim_second_curve_vivax<-
+  bind_rows(primary_vivax_ci %>% mutate(type = "Primary forest"),
+secondary_vivax_ci %>% mutate(type = "Secondary forest")) %>%
+  filter(
+    deforest_km2 <= 6.5
+  ) %>% 
+  mutate(
+    def_ha = round(deforest_km2*100,1)
+  ) %>% 
+
+  ggplot(aes(x = def_ha,y = mean_cases, ymin = ci_lower, ymax = ci_upper, group = type)) +
+  geom_ribbon(alpha = .2, aes(fill= type), linetype = 0) +
+  geom_line(linewidth = 0.9, aes(col = type)) +
+
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.05))) +
+  
+    scale_color_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+    scale_fill_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+  # ggsci::scale_color_lancet() +
+  # ggsci::scale_fill_lancet() +
+  labs(
+    x     = "Deforestation (ha)",
+    y     = "Predicted malaria cases (mean)",
+    color = "Deforested\n area type",
+    fill = "Deforested\n area type"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    # Leyenda
+    legend.position      = "bottom",
+    legend.title         = element_text(face = "bold", size = 10),
+    legend.text          = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+prim_second_curve_vivax
+```
+
+## GAMs
+```{r}
+# gam_mb_primary_vivax
+gam_mb_primary_vivax <- gam(mean_cases ~ s(deforest_km2, k = 8),
+                      data = primary_vivax_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_primary_vivax)
+
+
+
+deriv_mb_primary_vivax <- derivatives(gam_mb_primary_vivax) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_prim_vivax <-
+  ggplot(deriv_mb_primary_vivax, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#4f5b95", alpha = 0.2) +
+  #geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in primary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_prim_vivax
+```
+```{r}
+# gam_mb_secondary_vivax
+gam_mb_secondary_vivax <- gam(mean_cases ~ s(deforest_km2, k = 12),
+                      data = secondary_vivax_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_secondary_vivax)
+
+
+
+deriv_mb_secondary_vivax <- derivatives(gam_mb_secondary_vivax) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_second_vivax<-
+  ggplot(deriv_mb_secondary_vivax, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 700, by = 150),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in secondary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_second_vivax
+```
+```{r}
+plot_grid(
+prim_second_curve_vivax,
+deriv_prim_vivax,
+deriv_second_vivax,
+
+nrow = 1,
+labels = c("a","b","c")
+)
+```
+# p. Falciparum
+
+```{r}
+boot_primary_falciparum <- read.csv("./Data/final_data/boot_matrix_mb_primary_falciparum.csv") %>% as.matrix()
+primary_falciparum_ci <- read.csv("./Data/final_data/dr_mb_primary_ci_falciparum.csv")
+
+boot_secondary_falciparum <- read.csv("./Data/final_data/boot_matrix_mb_secondary_falciparum.csv") %>% as.matrix()
+secondary_falciparum_ci <- read.csv("./Data/final_data/dr_mb_secondary_ci_falciparum.csv")
+```
+
+##  Dosis-response
+```{r}
+# bootstrap_mb_primary_vivax
+ggplot(primary_falciparum_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+# bootstrap_mb_secondary_vivax
+ggplot(secondary_falciparum_ci, aes(x = deforest_km2, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  geom_ribbon(alpha = .5)+
+  labs(x = "Deforestacion secundaria (km²)", y = "Casos predichos",
+       title = "Dosis-respuesta: MapBiomas primary — malaria total") +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+prim_second_curve_falciparum<-
+  bind_rows(primary_falciparum_ci %>% mutate(type = "Primary forest"),
+secondary_falciparum_ci %>% mutate(type = "Secondary forest")) %>%
+  filter(
+    deforest_km2 <= 6.5
+  ) %>% 
+  mutate(
+    def_ha = round(deforest_km2*100,1)
+  ) %>% 
+
+  ggplot(aes(x = def_ha,y = mean_cases, ymin = ci_lower, ymax = ci_upper, group = type)) +
+  geom_ribbon(alpha = .2, aes(fill= type), linetype = 0) +
+  geom_line(linewidth = 0.9, aes(col = type)) +
+
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(breaks = seq(0, 1500, by = 250),
+                     expand = expansion(mult = c(0.02, 0.05))) +
+  
+    scale_color_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+    scale_fill_manual(values = c("Primary forest" = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+  # ggsci::scale_color_lancet() +
+  # ggsci::scale_fill_lancet() +
+  labs(
+    x     = "Deforestation (ha)",
+    y     = "Predicted malaria cases (mean)",
+    color = "Deforested\n area type",
+    fill = "Deforested\n area type"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8)),
+
+    # Leyenda
+    legend.position      = "bottom",
+    legend.title         = element_text(face = "bold", size = 10),
+    legend.text          = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+prim_second_curve_falciparum
+```
+
+## GAMs
+```{r}
+# gam_mb_primary_falciparum
+gam_mb_primary_falcuparum <- gam(mean_cases ~ s(deforest_km2, k = 7),
+                      data = primary_falciparum_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_primary_falcuparum)
+
+
+
+deriv_mb_primary_falciparum <- derivatives(gam_mb_primary_falcuparum) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_prim_falciparum <-
+  ggplot(deriv_mb_primary_falciparum, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#4f5b95", alpha = 0.2) +
+  #geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in primary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_prim_falciparum
+```
+```{r}
+# gam_mb_secondary_falciparum
+gam_mb_secondary_falciparum <- gam(mean_cases ~ s(deforest_km2, k = 50),
+                      data = secondary_falciparum_ci %>% as_tibble(), method = "REML")
+gam.check(gam_mb_secondary_falciparum)
+
+
+
+deriv_mb_secondary_falciparum <- derivatives(gam_mb_secondary_falciparum) %>% mutate(def_ha = deforest_km2*100)
+
+deriv_second_falciparum<-
+  ggplot(deriv_mb_secondary_falciparum, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53",linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci),
+              fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 700, by = 150),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+
+  labs(
+    y = "d mean(cases)/d (ha)",
+    x = "Deforestation in secondary forest (ha)"
+  ) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    # Ejes
+    axis.line        = element_line(color = "black", linewidth = 0.45),
+    axis.ticks       = element_line(color = "black", linewidth = 0.35),
+    axis.text        = element_text(color = "black", size = 10),
+    axis.title       = element_text(color = "black", size = 11),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8), size = 9),
+
+    plot.margin = margin(10, 15, 8, 10)
+  )
+deriv_second_falciparum
+```
+
+
+```{r}
+
+plot_grid(
+plot_grid(
+  prim_second_curve + theme(legend.position = "none"),
+  
+  plot_grid(
+  deriv_prim,
+  deriv_second,
+  ncol = 1
+)
+),
+
+plot_grid(
+  prim_second_curve_vivax + theme(legend.position = "none"),
+  
+  plot_grid(
+  deriv_prim_vivax,
+  deriv_second_vivax,
+  ncol = 1
+)
+),
+
+plot_grid(
+  prim_second_curve_falciparum,
+  
+  plot_grid(
+  deriv_prim_falciparum,
+  deriv_second_falciparum,
+  ncol = 1
+)
+),
+
+ncol = 1,
+labels = c("a","b","c"
+)
+
+)
+
+ggsave("./figures/fig1.pdf",dpi = 300,bg = "white", height = 13, width = 8)
+```
+
+
