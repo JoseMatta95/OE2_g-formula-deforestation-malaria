@@ -54,6 +54,30 @@ f_migration <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_total_def
                  cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 list_conf_formulas <- list(f_evi, f_temp, f_dr, f_prep, f_anthropic, f_migration)
 
+f_evi_primary       <- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total +
+                         cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_primary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                         protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
+f_temp_primary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_primary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_prep_primary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_primary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total +
+                         cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+list_conf_formulas_primary <- list(f_evi_primary, f_temp_primary, f_dr_primary,
+                                   f_prep_primary, f_anthropic_primary, f_migration_primary)
+
+f_evi_secondary       <- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total +
+                           cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_secondary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                           protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
+f_temp_secondary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_secondary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_prep_secondary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_secondary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total +
+                           cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+list_conf_formulas_secondary <- list(f_evi_secondary, f_temp_secondary, f_dr_secondary,
+                                     f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
+
 # Outcomes — MapBiomas
 f_y_mb_primary   <- malaria_cases ~ 1 +
   offset(log(pop_worldp)) +
@@ -125,6 +149,24 @@ for (i in year_seq) {
 ```
 
 ```{r}
+# conf_models_primary_total
+conf_models_by_year_primary <- list()
+for (i in year_seq) {
+  data_i <- malaria_data %>% filter(year == i)
+  conf_models_by_year_primary[[as.character(i)]] <- lapply(list_conf_formulas_primary, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# conf_models_secondary_total
+conf_models_by_year_secondary <- list()
+for (i in year_seq) {
+  data_i <- malaria_data %>% filter(year == i)
+  conf_models_by_year_secondary[[as.character(i)]] <- lapply(list_conf_formulas_secondary, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
 # outcome_mb_primary_total
 outcome_models_mb_primary <- list()
 for (i in year_seq[year_seq > t0]) {
@@ -155,7 +197,7 @@ for (i in year_seq[year_seq > t0]) {
 
 ```{r}
 # curso_natural
-set.seed(456)
+set.seed(123)
 nc_obs_raw <- run_natural_course(
   base_data = malaria_data, conf_models_by_year = conf_models_by_year,
   outcome_models_by_year = outcome_models_mb_total,
@@ -203,9 +245,9 @@ ggsave("./figures/nc.png", dpi = 300, width = 9, height = 6)
 
 ```{r}
 # dr_mb_primary_total
-set.seed(789)
+set.seed(123)
 dr_mb_primary <- run_dose_response(
-  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+  mc_data = mc_data, conf_models_by_year = conf_models_by_year_primary,
   outcome_models_by_year = outcome_models_mb_primary,
   a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -216,9 +258,9 @@ dr_mb_primary <- run_dose_response(
 
 ```{r}
 # dr_mb_secondary_total
-set.seed(789)
+set.seed(123)
 dr_mb_secondary <- run_dose_response(
-  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
+  mc_data = mc_data, conf_models_by_year = conf_models_by_year_secondary,
   outcome_models_by_year = outcome_models_mb_secondary,
   a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -227,113 +269,14 @@ dr_mb_secondary <- run_dose_response(
 
 ```
 
-
-
-```{r}
-# dr_mb_total_total
-set.seed(789)
-dr_mb_total <- run_dose_response(
-  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
-  outcome_models_by_year = outcome_models_mb_total,
-  a_grid = a_grid_mb_total, neighbors_fixed = neighbors_fixed,
-  year_seq = year_seq, t0 = t0,
-  exposure_var = "log_mapbiomas_total_def_km2_lag"
-) %>% mutate(deforest_km2 = exp(a_grid))
-
-```
-
-### Subanalyses — sensibilidad por exclusión de años iniciales
-
-```{r}
-# sub_configs
-sub_configs <- list(
-  list(label = "Excl. 2010-2011", drop = 2010:2011),
-  list(label = "Excl. 2010-2012", drop = 2010:2012),
-  list(label = "Excl. 2010-2013", drop = 2010:2013),
-  list(label = "Excl. 2010-2014", drop = 2010:2014)
-)
-panel_order <- c("Excl. 2010-2011", "Excl. 2010-2012", "Excl. 2010-2013", "Excl. 2010-2014")
-
-nc_sub_list <- list()
-dr_sub_list <- list()
-
-for (cfg in sub_configs) {
-  ys   <- year_seq[!year_seq %in% cfg$drop]
-  t0_i <- min(ys)
-
-  set.seed(456)
-  nc_raw_i <- run_natural_course_sub(
-    base_data = malaria_data, conf_models_by_year = conf_models_by_year,
-    outcome_models_by_year = outcome_models_mb_total,
-    year_seq = ys, t0 = t0_i, id_col = "iddist"
-  )
-  obs_i <- malaria_data %>% filter(year %in% ys, year > t0_i) %>% group_by(year) %>%
-    summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
-
-  nc_sub_list[[cfg$label]] <- nc_raw_i %>%
-    group_by(year) %>% summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
-    left_join(obs_i, by = "year") %>% mutate(version = cfg$label)
-
-  set.seed(789)
-  dr_sub_list[[cfg$label]] <- run_dose_response(
-    mc_data = mc_data, conf_models_by_year = conf_models_by_year,
-    outcome_models_by_year = outcome_models_mb_total,
-    a_grid = a_grid_mb_total, neighbors_fixed = neighbors_fixed,
-    year_seq = ys, t0 = t0_i,
-    exposure_var = "log_mapbiomas_total_def_km2_lag"
-  ) %>% mutate(version = cfg$label)
-}
-
-nc_sub_df <- bind_rows(nc_sub_list)
-dr_sub_df <- bind_rows(dr_sub_list)
-```
-
-```{r}
-# plot_sub_nc
-nc_sub_metrics <- nc_sub_df %>%
-  group_by(version) %>%
-  summarise(
-    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 2),
-    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1),
-    .groups = "drop"
-  ) %>%
-  mutate(version = factor(version, levels = panel_order),
-         label   = paste0("r = ", cor, "  |  RMSE = ", rmse))
-
-nc_sub_df %>%
-  mutate(version = factor(version, levels = panel_order)) %>%
-  pivot_longer(cols = c(mean_predicted, mean_observed), names_to = "name", values_to = "value") %>%
-  ggplot(aes(x = factor(year), y = value, color = name)) +
-  geom_point(size = 2.5) +
-  geom_text(data = nc_sub_metrics, aes(x = Inf, y = Inf, label = label),
-            inherit.aes = FALSE, hjust = 1.05, vjust = 1.6, size = 3, color = "gray25") +
-  facet_wrap(~version, ncol = 2, scales = "free_x") +
-  scale_color_manual(values = c("mean_predicted" = "red3", "mean_observed" = "blue3"),
-                     labels = c("mean_predicted" = "Predicho", "mean_observed" = "Observado")) +
-  labs(x = "Year", y = "Mean cases", title = "Natural course — subanalyses", color = NULL) +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "bottom", strip.text = element_text(face = "bold"))
-```
-
-```{r}
-# plot_sub_dr
-dr_sub_df %>%
-  mutate(version = factor(version, levels = panel_order)) %>%
-  ggplot(aes(x = exp(a_grid), y = mean_cases, color = version)) +
-  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
-  labs(x = "Deforestacion MapBiomas total (km²)", y = "Casos predichos",
-       title = "Dose-response — subanalyses", color = NULL) +
-  theme_minimal(base_size = 12) + theme(legend.position = "bottom")
-```
-
 ## Bloque 4. Bootstrap
 
 ```{r}
 # bootstrap_mb_primary_total
-set.seed(456)
+set.seed(123)
 boot_list_mb_primary <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_primary,
+                list_conf_formulas_primary, f_y_mb_primary,
                 year_seq, t0, district_ids, n_mc, malaria_data,
                 exposure_var = "log_mapbiomas_def_primary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
@@ -351,10 +294,10 @@ dr_mb_primary_ci <- dr_mb_primary %>%
 
 ```{r}
 # bootstrap_mb_secondary_total
-set.seed(456)
+set.seed(123)
 boot_list_mb_secondary <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_secondary,
+                list_conf_formulas_secondary, f_y_mb_secondary,
                 year_seq, t0, district_ids, n_mc, malaria_data,
                 exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
@@ -481,6 +424,24 @@ for (i in year_seq) {
 ```
 
 ```{r}
+# conf_models_primary_vivax
+conf_models_by_year_primary_v <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  conf_models_by_year_primary_v[[as.character(i)]] <- lapply(list_conf_formulas_primary, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# conf_models_secondary_vivax
+conf_models_by_year_secondary_v <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_v %>% filter(year == i)
+  conf_models_by_year_secondary_v[[as.character(i)]] <- lapply(list_conf_formulas_secondary, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
 # outcome_mb_primary_vivax
 outcome_models_mb_primary_v <- list()
 for (i in year_seq[year_seq > t0]) {
@@ -511,9 +472,9 @@ for (i in year_seq[year_seq > t0]) {
 
 ```{r}
 # dr_mb_primary_vivax
-set.seed(789)
+set.seed(123)
 dr_mb_primary_v <- run_dose_response(
-  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_v,
+  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_primary_v,
   outcome_models_by_year = outcome_models_mb_primary_v,
   a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -529,9 +490,9 @@ ggplot(dr_mb_primary_v, aes(x = deforest_km2, y = mean_cases)) +
 
 ```{r}
 # dr_mb_secondary_vivax
-set.seed(789)
+set.seed(123)
 dr_mb_secondary_v <- run_dose_response(
-  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_v,
+  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_secondary_v,
   outcome_models_by_year = outcome_models_mb_secondary_v,
   a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -549,10 +510,10 @@ ggplot(dr_mb_secondary_v, aes(x = deforest_km2, y = mean_cases)) +
 
 ```{r}
 # bootstrap_mb_primary_vivax
-set.seed(456)
+set.seed(123)
 boot_list_mb_primary_v <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_primary,
+                list_conf_formulas_primary, f_y_mb_primary,
                 year_seq, t0, district_ids_v, n_mc, malaria_data_v,
                 exposure_var = "log_mapbiomas_def_primary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
@@ -566,10 +527,10 @@ dr_mb_primary_ci_v <- dr_mb_primary_v %>%
 
 ```{r}
 # bootstrap_mb_secondary_vivax
-set.seed(456)
+set.seed(123)
 boot_list_mb_secondary_v <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_secondary,
+                list_conf_formulas_secondary, f_y_mb_secondary,
                 year_seq, t0, district_ids_v, n_mc, malaria_data_v,
                 exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
@@ -601,6 +562,24 @@ conf_models_by_year_f <- list()
 for (i in year_seq) {
   data_i <- malaria_data_f %>% filter(year == i)
   conf_models_by_year_f[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# conf_models_primary_falciparum
+conf_models_by_year_primary_f <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  conf_models_by_year_primary_f[[as.character(i)]] <- lapply(list_conf_formulas_primary, function(f) glm(f, data = data_i))
+}
+```
+
+```{r}
+# conf_models_secondary_falciparum
+conf_models_by_year_secondary_f <- list()
+for (i in year_seq) {
+  data_i <- malaria_data_f %>% filter(year == i)
+  conf_models_by_year_secondary_f[[as.character(i)]] <- lapply(list_conf_formulas_secondary, function(f) glm(f, data = data_i))
 }
 ```
 
@@ -637,9 +616,9 @@ for (i in year_seq[year_seq > t0]) {
 
 ```{r}
 # dr_mb_primary_falciparum
-set.seed(789)
+set.seed(123)
 dr_mb_primary_f <- run_dose_response(
-  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_f,
+  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_primary_f,
   outcome_models_by_year = outcome_models_mb_primary_f,
   a_grid = a_grid_mb_primary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -649,9 +628,9 @@ dr_mb_primary_f <- run_dose_response(
 
 ```{r}
 # dr_mb_secondary_falciparum
-set.seed(789)
+set.seed(123)
 dr_mb_secondary_f <- run_dose_response(
-  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_f,
+  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_secondary_f,
   outcome_models_by_year = outcome_models_mb_secondary_f,
   a_grid = a_grid_mb_secondary, neighbors_fixed = neighbors_fixed,
   year_seq = year_seq, t0 = t0,
@@ -664,10 +643,10 @@ dr_mb_secondary_f <- run_dose_response(
 
 ```{r}
 # bootstrap_mb_primary_falciparum
-set.seed(456)
+set.seed(123)
 boot_list_mb_primary_f <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_primary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_primary,
+                list_conf_formulas_primary, f_y_mb_primary,
                 year_seq, t0, district_ids_f, n_mc, malaria_data_f,
                 exposure_var = "log_mapbiomas_def_primary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
@@ -681,10 +660,10 @@ dr_mb_primary_ci_f <- dr_mb_primary_f %>%
 
 ```{r}
 # bootstrap_mb_secondary_falciparum
-set.seed(456)
+set.seed(123)
 boot_list_mb_secondary_f <- mclapply(seq_len(B), function(b)
   one_boot_iter(b, a_grid_mb_secondary, neighbors_fixed,
-                list_conf_formulas, f_y_mb_secondary,
+                list_conf_formulas_secondary, f_y_mb_secondary,
                 year_seq, t0, district_ids_f, n_mc, malaria_data_f,
                 exposure_var = "log_mapbiomas_def_secondary_km2_lag"),
   mc.cores = n_cores, mc.set.seed = TRUE)
