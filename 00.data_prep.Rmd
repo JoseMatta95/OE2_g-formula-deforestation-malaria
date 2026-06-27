@@ -118,7 +118,7 @@ prep_malaria_data <- function(csv_path, distritos) {
                   -.edu_lag_orig,    -.edu_mean_ref,    -.edu_sd_ref,
                   -.wi_lag_orig,     -.wi_mean_ref,     -.wi_sd_ref) -> base
 
-  # sf para calcular ambos spillovers sobre el mismo objeto
+  # sf para calcular spillovers sobre el mismo objeto
   base_sf <- base %>%
     left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
     st_as_sf()
@@ -126,8 +126,18 @@ prep_malaria_data <- function(csv_path, distritos) {
   spill_cont <- calc_spillover_continuous(base_sf, radio_km = 2) %>%
     dplyr::select(year, iddist, log_mean_neighbors_deforest)
 
+  spill_primary <- calc_spillover_continuous(base_sf, radio_km = 2,
+      deforest_var = "mapbiomas_def_primary_km2_lag") %>%
+    dplyr::select(year, iddist, log_mean_neighbors_deforest_primary = log_mean_neighbors_deforest)
+
+  spill_secondary <- calc_spillover_continuous(base_sf, radio_km = 2,
+      deforest_var = "mapbiomas_def_secondary_km2_lag") %>%
+    dplyr::select(year, iddist, log_mean_neighbors_deforest_secondary = log_mean_neighbors_deforest)
+
   base %>%
-    left_join(spill_cont, by = c("year", "iddist"))
+    left_join(spill_cont,      by = c("year", "iddist")) %>%
+    left_join(spill_primary,   by = c("year", "iddist")) %>%
+    left_join(spill_secondary, by = c("year", "iddist"))
 }
 ```
 
@@ -284,7 +294,7 @@ dagitty::adjustmentSets(dag, exposure = "migration 1",outcome = "malaria", type 
 # DAG SIMPLIFIED
 
 dag_v2 <- dagitty(
-  'dag {
+  ' dag {
 bb="-0.5,-0.5,0.5,0.5"
 "deforestation 0" [exposure,pos="-0.185,-0.086"]
 "drought 0" [pos="-0.337,-0.113"]
@@ -292,25 +302,28 @@ bb="-0.5,-0.5,0.5,0.5"
 "edu 0" [pos="-0.294,0.238"]
 "edu 1" [pos="-0.006,0.230"]
 "healthcare access" [pos="-0.101,0.346"]
-"land cover 0" [pos="-0.322,-0.319"]
+"land cover 0" [pos="-0.333,-0.329"]
 "land cover 1" [pos="-0.007,-0.322"]
 "lclu_anthropic 0" [pos="-0.328,0.152"]
 "lclu_anthropic 1" [pos="0.000,0.142"]
-"oil extract" [pos="-0.084,-0.457"]
-"prep 0" [pos="-0.340,0.024"]
-"prep 1" [pos="-0.001,0.025"]
+"migration 0" [pos="-0.349,-0.032"]
+"migration 1" [pos="0.009,-0.038"]
+"oil extract" [pos="-0.208,-0.458"]
+"prep 0" [pos="-0.343,0.062"]
+"prep 1" [pos="0.011,0.051"]
 "protected areas" [pos="-0.223,0.291"]
 "temp 0" [pos="-0.344,-0.200"]
 "temp 1" [pos="-0.001,-0.217"]
 "wi 0" [pos="-0.310,-0.397"]
 "wi 1" [pos="-0.009,-0.400"]
-ethnicity [pos="-0.158,-0.457"]
 malaria [outcome,pos="0.241,-0.082"]
 "deforestation 0" -> "drought 1"
 "deforestation 0" -> "land cover 1"
+"deforestation 0" -> "lclu_anthropic 1"
+"deforestation 0" -> "migration 1"
 "deforestation 0" -> "prep 1"
 "deforestation 0" -> "temp 1"
-"deforestation 0" -> malaria
+"deforestation 0" -> malaria [pos="-0.115,-0.085"]
 "drought 0" -> "deforestation 0"
 "drought 0" -> "drought 1"
 "drought 1" -> malaria
@@ -322,12 +335,20 @@ malaria [outcome,pos="0.241,-0.082"]
 "healthcare access" -> malaria [pos="0.117,0.367"]
 "land cover 0" -> "deforestation 0"
 "land cover 0" -> "land cover 1"
+"land cover 0" -> "lclu_anthropic 1" [pos="-0.260,0.008"]
+"land cover 0" -> "migration 1"
 "land cover 1" -> malaria
 "lclu_anthropic 0" -> "deforestation 0"
 "lclu_anthropic 0" -> "land cover 1" [pos="-0.100,-0.056"]
 "lclu_anthropic 0" -> "lclu_anthropic 1"
+"lclu_anthropic 0" -> "migration 1"
 "lclu_anthropic 1" -> malaria
-"oil extract" -> "deforestation 0"
+"migration 0" -> "deforestation 0"
+"migration 0" -> "land cover 1" [pos="-0.199,-0.237"]
+"migration 0" -> "lclu_anthropic 1"
+"migration 0" -> "migration 1" [pos="-0.182,0.011"]
+"migration 1" -> malaria
+"oil extract" -> "deforestation 0" [pos="-0.122,-0.295"]
 "oil extract" -> malaria [pos="0.023,-0.498"]
 "prep 0" -> "deforestation 0"
 "prep 0" -> "drought 1" [pos="-0.067,0.029"]
@@ -338,7 +359,8 @@ malaria [outcome,pos="0.241,-0.082"]
 "protected areas" -> "land cover 1"
 "protected areas" -> "lclu_anthropic 0"
 "protected areas" -> "lclu_anthropic 1"
-"protected areas" -> "oil extract"
+"protected areas" -> "migration 1"
+"protected areas" -> "oil extract" [pos="-0.295,-0.262"]
 "protected areas" -> malaria [pos="0.052,0.384"]
 "temp 0" -> "deforestation 0"
 "temp 0" -> "drought 1" [pos="-0.139,-0.199"]
@@ -346,14 +368,12 @@ malaria [outcome,pos="0.241,-0.082"]
 "temp 1" -> malaria
 "wi 0" -> "deforestation 0"
 "wi 0" -> "healthcare access" [pos="-0.198,0.183"]
+"wi 0" -> "land cover 1"
+"wi 0" -> "lclu_anthropic 1"
+"wi 0" -> "migration 1"
 "wi 0" -> "wi 1"
 "wi 1" -> "healthcare access" [pos="-0.150,0.051"]
 "wi 1" -> malaria
-ethnicity -> "deforestation 0"
-ethnicity -> "land cover 0"
-ethnicity -> "land cover 1"
-ethnicity -> "lclu_anthropic 0"
-ethnicity -> "lclu_anthropic 1"
 }
 '
 )

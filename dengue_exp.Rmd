@@ -1,0 +1,269 @@
+---
+title: "Dengue — G-formula (natural course + dose-response by deforestation type)"
+output: html_document
+date: "2026-06-25"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r libraries}
+library(tidyverse)
+library(glmmTMB)
+library(sf)
+library(innovar)
+
+source("./_functions.R")
+```
+
+
+# 1. Data
+
+```{r dengue_cases}
+dengue_raw <- read.csv("./Data/datos_abiertos_vigilancia_dengue_2000_2024.csv", sep = ";") %>%
+  filter(ano %in% 2010:2020, departamento == "LORETO") %>%
+  group_by(ano, ubigeo) %>%
+  summarise(dengue_cases = n(), .groups = "drop") %>%
+  rename(year = ano, iddist = ubigeo)
+```
+
+```{r dengue_data}
+malaria_data <- read.csv("./Data/final_data/malaria_data.csv")
+
+year_seq <- sort(unique(malaria_data$year))
+t0       <- min(year_seq)
+
+dengue_data <-
+  malaria_data %>%
+  left_join(dengue_raw, by = c("year", "iddist"))
+```
+
+
+# 2. Formulas
+
+```{r formulas_conf}
+# Confounder models — same structure as malaria
+f_evi       <- evi_dist ~ 1 + log_mapbiomas_total_def_km2_lag + prop_migration_lag +
+                 protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                 protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_total_def_km2_lag
+f_temp      <- trange ~ 1 + trange_lag + log_mapbiomas_total_def_km2_lag
+f_dr        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_deforest_km2_lag
+f_prep      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_total_def_km2_lag
+f_migration <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_total_def_km2_lag +
+                 protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_formulas <- list(f_evi, f_temp, f_dr, f_prep, f_anthropic, f_migration)
+
+confounder_names <- c("evi_dist", "trange", "spei_24_dist",
+                      "prep_dist", "cambio_antropico_notala", "prop_migration")
+```
+
+```{r formulas_outcome}
+# Outcome — total deforestation
+f_dengue_total <- dengue_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_total_def_km2_lag + log_mean_neighbors_deforest +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+# Outcome — primary deforestation
+f_dengue_primary <- dengue_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_primary_km2_lag + log_mean_neighbors_deforest_primary +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+# Outcome — secondary deforestation
+f_dengue_secondary <- dengue_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_secondary_km2_lag + log_mean_neighbors_deforest_secondary +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
+
+```{r formulas_conf_primary}
+f_evi_primary       <- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag +
+                         protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_primary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                         protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
+f_temp_primary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_primary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag +
+                         log_mapbiomas_def_primary_km2_lag
+f_prep_primary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_primary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag +
+                         protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_formulas_primary <- list(f_evi_primary, f_temp_primary, f_dr_primary,
+                                   f_prep_primary, f_anthropic_primary, f_migration_primary)
+```
+
+```{r formulas_conf_secondary}
+f_evi_secondary       <- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag +
+                           protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_secondary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                           protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
+f_temp_secondary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_secondary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag +
+                           log_mapbiomas_def_secondary_km2_lag
+f_prep_secondary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_secondary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag +
+                           protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_formulas_secondary <- list(f_evi_secondary, f_temp_secondary, f_dr_secondary,
+                                     f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
+```
+
+
+# 3. Fit models by year
+
+```{r fit_conf_models}
+conf_models_by_year <- list()
+for (i in year_seq) {
+  data_i <- dengue_data %>% filter(year == i)
+  conf_models_by_year[[as.character(i)]] <- lapply(list_conf_formulas,
+                                                    function(f) glm(f, data = data_i))
+}
+
+conf_models_by_year_primary <- list()
+for (i in year_seq) {
+  data_i <- dengue_data %>% filter(year == i)
+  conf_models_by_year_primary[[as.character(i)]] <- lapply(list_conf_formulas_primary,
+                                                            function(f) glm(f, data = data_i))
+}
+
+conf_models_by_year_secondary <- list()
+for (i in year_seq) {
+  data_i <- dengue_data %>% filter(year == i)
+  conf_models_by_year_secondary[[as.character(i)]] <- lapply(list_conf_formulas_secondary,
+                                                              function(f) glm(f, data = data_i))
+}
+```
+
+```{r fit_outcome_models}
+outcome_models_total     <- list()
+outcome_models_primary   <- list()
+outcome_models_secondary <- list()
+
+for (i in year_seq[year_seq > t0]) {
+  data_i <- dengue_data %>% filter(year == i)
+  outcome_models_total[[as.character(i)]]     <- glmmTMB(f_dengue_total,     data = data_i, family = nbinom1())
+  outcome_models_primary[[as.character(i)]]   <- glmmTMB(f_dengue_primary,   data = data_i, family = nbinom1())
+  outcome_models_secondary[[as.character(i)]] <- glmmTMB(f_dengue_secondary, data = data_i, family = nbinom1())
+}
+```
+
+
+# 4. Natural course
+
+```{r natural_course}
+set.seed(123)
+nc_dengue <- run_natural_course(
+  base_data              = dengue_data,
+  conf_models_by_year    = conf_models_by_year,
+  outcome_models_by_year = outcome_models_total,
+  year_seq               = year_seq,
+  t0                     = t0,
+  id_col                 = "iddist"
+)
+```
+
+```{r nc_plot}
+obs_dengue <- dengue_data %>%
+  filter(year > t0) %>%
+  group_by(year) %>%
+  summarise(mean_observed = mean(dengue_cases, na.rm = TRUE), .groups = "drop")
+
+nc_dengue %>%
+  group_by(year) %>%
+  summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+  left_join(obs_dengue, by = "year") %>%
+  pivot_longer(c(mean_predicted, mean_observed), names_to = "type", values_to = "value") %>%
+  ggplot(aes(x = factor(year), y = value, color = type, group = type)) +
+  geom_point(size = 2.5) +
+  geom_line() +
+  scale_color_manual(
+    values = c("mean_predicted" = "red3", "mean_observed" = "blue3"),
+    labels = c("mean_predicted" = "Predicted (NC)", "mean_observed" = "Observed")
+  ) +
+  labs(x = "Year", y = "Mean dengue cases", color = NULL,
+       title = "Natural course — dengue") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom")
+```
+
+
+# 5. Dose-response by deforestation type
+
+```{r dr_setup}
+n_mc        <- 5000
+district_ids <- unique(dengue_data$iddist)
+
+set.seed(123)
+sampled_ids <- sample(district_ids, size = n_mc, replace = TRUE)
+mc_data <- bind_rows(lapply(seq_along(sampled_ids), function(j) {
+  dengue_data %>% filter(iddist == sampled_ids[j]) %>% mutate(mc_id = j)
+}))
+
+a_grid_primary <- seq(
+  quantile(dengue_data$log_mapbiomas_def_primary_km2_lag,   0.05, na.rm = TRUE),
+  quantile(dengue_data$log_mapbiomas_def_primary_km2_lag,   0.95, na.rm = TRUE),
+  length.out = 50
+)
+
+a_grid_secondary <- seq(
+  quantile(dengue_data$log_mapbiomas_def_secondary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(dengue_data$log_mapbiomas_def_secondary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
+```
+
+```{r dr_primary}
+set.seed(123)
+dr_primary <- run_dose_response(
+  mc_data                = mc_data,
+  conf_models_by_year    = conf_models_by_year_primary,
+  outcome_models_by_year = outcome_models_primary,
+  a_grid                 = a_grid_primary,
+  year_seq               = year_seq,
+  t0                     = t0,
+  id_col                 = "mc_id",
+  exposure_var           = "log_mapbiomas_def_primary_km2_lag",
+  spillover_var          = "log_mean_neighbors_deforest_primary"
+) %>% mutate(deforest_km2 = exp(a_grid), type = "Primary")
+```
+
+```{r dr_secondary}
+set.seed(123)
+dr_secondary <- run_dose_response(
+  mc_data                = mc_data,
+  conf_models_by_year    = conf_models_by_year_secondary,
+  outcome_models_by_year = outcome_models_secondary,
+  a_grid                 = a_grid_secondary,
+  year_seq               = year_seq,
+  t0                     = t0,
+  id_col                 = "mc_id",
+  exposure_var           = "log_mapbiomas_def_secondary_km2_lag",
+  spillover_var          = "log_mean_neighbors_deforest_secondary"
+) %>% mutate(deforest_km2 = exp(a_grid), type = "Secondary")
+```
+
+```{r dr_plot}
+bind_rows(dr_primary, dr_secondary) %>%
+  ggplot(aes(x = deforest_km2, y = mean_cases, color = type, linetype = type)) +
+  geom_line(linewidth = 0.9) +
+  scale_x_continuous(expand = expansion(mult = c(0.01, 0.03))) +
+  labs(
+    x        = "Deforestation (km²)",
+    y        = "Predicted dengue cases (mean)",
+    color    = "Deforestation type",
+    linetype = "Deforestation type",
+    title    = "Dose-response by deforestation type — dengue"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(legend.position = "bottom")
+```

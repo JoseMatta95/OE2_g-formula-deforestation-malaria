@@ -1,0 +1,1817 @@
+---
+title: "Untitled"
+output: html_document
+date: "2026-05-20"
+---
+
+```{r setup, include=FALSE,warning=F, message=F}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r,warning=F, message=F}
+library(tidyverse)
+library(cowplot)
+library(EValue)
+
+source("./_functions.R")
+```
+
+```{r}
+# Both species
+boot_deforestation_total <- read.csv("./Data/final_data/boot_matrix_mb_total.csv") %>% as.matrix()
+deforestation_total_ci   <- read.csv("./Data/final_data/dr_mb_total_ci.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_primary_total <- read.csv("./Data/final_data/boot_matrix_mb_primary.csv") %>% as.matrix()
+primary_total_ci   <- read.csv("./Data/final_data/dr_mb_primary_ci.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_secondary_total <- read.csv("./Data/final_data/boot_matrix_mb_secondary.csv") %>% as.matrix()
+secondary_total_ci   <- read.csv("./Data/final_data/dr_mb_secondary_ci.csv") %>% mutate(def_ha = deforest_km2*100)
+
+# P. vivax
+boot_total_vivax <- read.csv("./Data/final_data/boot_matrix_mb_total_vivax.csv") %>% as.matrix()
+total_vivax_ci   <- read.csv("./Data/final_data/dr_mb_total_ci_vivax.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_primary_vivax <- read.csv("./Data/final_data/boot_matrix_mb_primary_vivax.csv") %>% as.matrix()
+primary_vivax_ci   <- read.csv("./Data/final_data/dr_mb_primary_ci_vivax.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_secondary_vivax <- read.csv("./Data/final_data/boot_matrix_mb_secondary_vivax.csv") %>% as.matrix()
+secondary_vivax_ci   <- read.csv("./Data/final_data/dr_mb_secondary_ci_vivax.csv") %>% mutate(def_ha = deforest_km2*100)
+
+# P. falciparum
+boot_total_falciparum <- read.csv("./Data/final_data/boot_matrix_mb_total_falciparum.csv") %>% as.matrix()
+total_falciparum_ci   <- read.csv("./Data/final_data/dr_mb_total_ci_falciparum.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_primary_falciparum <- read.csv("./Data/final_data/boot_matrix_mb_primary_falciparum.csv") %>% as.matrix()
+primary_falciparum_ci   <- read.csv("./Data/final_data/dr_mb_primary_ci_falciparum.csv") %>% mutate(def_ha = deforest_km2*100)
+
+boot_secondary_falciparum <- read.csv("./Data/final_data/boot_matrix_mb_secondary_falciparum.csv") %>% as.matrix()
+secondary_falciparum_ci   <- read.csv("./Data/final_data/dr_mb_secondary_ci_falciparum.csv") %>% mutate(def_ha = deforest_km2*100)
+```
+
+# Total deforestation
+
+## Both species
+
+### D-R curve
+```{r}
+totaldef_both <-
+  deforestation_total_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "Both species")) +
+  geom_line(linewidth = 0.9, aes(col = "Both species")) +
+  scale_color_manual(values = c("Both species" = "#764aa1")) +
+  scale_fill_manual(values  = c("Both species" = "#764aa1")) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Total)", y = "Predicted malaria cases (mean)",
+       color = "Both species", fill = "Both species") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin     = margin(5, 5, 0, 0)
+  )
+totaldef_both
+```
+
+### Derivative
+```{r}
+x_grid_totaldef <- deforestation_total_ci$def_ha
+
+spline_boot_totaldef <- apply(boot_deforestation_total, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_totaldef, y_boot, df = 7, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_totaldef, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_totaldef, deriv = 1)$y
+  )
+})
+
+fitted_boot_totaldef <- sapply(spline_boot_totaldef, `[[`, "fitted")
+deriv_boot_totaldef  <- sapply(spline_boot_totaldef, `[[`, "deriv")
+
+deriv_mb_totaldef <- tibble(
+  def_ha      = x_grid_totaldef,
+  .derivative = rowMeans(deriv_boot_totaldef),
+  .lower_ci   = apply(deriv_boot_totaldef, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_totaldef, 1, quantile, 0.975)
+)
+
+deriv_totaldef <-
+  ggplot(deriv_mb_totaldef, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#ac3044", alpha = 0.2) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_totaldef
+```
+
+### Elasticity
+```{r}
+elast_boot_totaldef <- deriv_boot_totaldef * (x_grid_totaldef / fitted_boot_totaldef)
+
+elast_mb_totaldef <- tibble(
+  def_ha     = x_grid_totaldef,
+  elasticity = rowMeans(elast_boot_totaldef),
+  lower_ci   = apply(elast_boot_totaldef, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_totaldef, 1, quantile, 0.975)
+)
+
+elasticity_totaldef_both <-
+  ggplot(data = elast_mb_totaldef, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#ac3044") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#ac3044", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_totaldef_both
+```
+
+### RR
+```{r}
+ref_col <- which.min(deforestation_total_ci$deforest_km2)
+rr_matrix <- boot_deforestation_total / boot_deforestation_total[, ref_col]
+
+rr_ci_totaldef <- deforestation_total_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_totaldef_both <-
+  rr_ci_totaldef %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#ac3044", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 500, y = 1.25, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_totaldef_both
+```
+
+### E-values
+```{r}
+evalue_totaldef_both <-
+  rr_ci_totaldef %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#ac3044", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#ac3044", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#ac3044", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 20), breaks = seq(0, 20, by = 5)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_totaldef_both
+```
+
+## P. vivax
+
+### D-R curve
+```{r}
+totaldef_vivax <-
+  total_vivax_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. vivax")) +
+  geom_line(linewidth = 0.9, aes(col = "P. vivax")) +
+  scale_color_manual(values = c("P. vivax" = "#ac3044"),
+                     labels = expression(bolditalic("P. vivax"))) +
+  scale_fill_manual(values  = c("P. vivax" = "#ac3044"),
+                    labels  = expression(bolditalic("P. vivax"))) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(
+    breaks = seq(0,2500, by = 750)
+  ) + 
+  labs(x = "Lagged-Deforestation (Total)", y = "Predicted malaria cases (mean)",
+       color = "P. vivax", fill = "P. vivax") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+totaldef_vivax
+
+```
+
+### Derivative
+```{r}
+x_grid_total_vivax <- total_vivax_ci$def_ha
+
+spline_boot_total_vivax <- apply(boot_total_vivax, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_total_vivax, y_boot, df = 7, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_total_vivax, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_total_vivax, deriv = 1)$y
+  )
+})
+
+fitted_boot_total_vivax <- sapply(spline_boot_total_vivax, `[[`, "fitted")
+deriv_boot_total_vivax  <- sapply(spline_boot_total_vivax, `[[`, "deriv")
+
+deriv_mb_total_vivax <- tibble(
+  def_ha      = x_grid_total_vivax,
+  .derivative = rowMeans(deriv_boot_total_vivax),
+  .lower_ci   = apply(deriv_boot_total_vivax, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_total_vivax, 1, quantile, 0.975)
+)
+
+deriv_total_vivax <-
+  ggplot(deriv_mb_total_vivax, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#ac3044", alpha = 0.2) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/d(ha)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_total_vivax
+```
+
+### Elasticity
+```{r}
+elast_boot_total_vivax <- deriv_boot_total_vivax * (x_grid_total_vivax / fitted_boot_total_vivax)
+
+elast_mb_total_vivax <- tibble(
+  def_ha     = x_grid_total_vivax,
+  elasticity = rowMeans(elast_boot_total_vivax),
+  lower_ci   = apply(elast_boot_total_vivax, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_total_vivax, 1, quantile, 0.975)
+)
+
+elasticity_total_vivax <-
+  ggplot(data = elast_mb_total_vivax, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#ac3044") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#ac3044", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_total_vivax
+```
+
+### RR
+```{r}
+ref_col <- which.min(total_vivax_ci$deforest_km2)
+rr_matrix <- boot_total_vivax / boot_total_vivax[, ref_col]
+
+rr_ci_total_vivax <- total_vivax_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_total_vivax <-
+  rr_ci_total_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#ac3044", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 500, y = 1.25, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_total_vivax
+```
+
+### E-values
+```{r}
+evalue_total_vivax <-
+  rr_ci_total_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#ac3044", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#ac3044", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#ac3044", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 25), breaks = seq(0, 25, by = 5)) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_total_vivax
+```
+
+## P. falciparum
+
+### D-R curve
+```{r}
+totaldef_falciparum <-
+  total_falciparum_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. falciparum")) +
+  geom_line(linewidth = 0.9, aes(col = "P. falciparum")) +
+  scale_color_manual(values = c("P. falciparum" = "#ac3044"),
+                     labels = expression(bolditalic("P. falciparum"))) +
+  scale_fill_manual(values  = c("P. falciparum" = "#ac3044"),
+                    labels  = expression(bolditalic("P. falciparum"))) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Total)", y = "Predicted malaria cases (mean)",
+       color = "P. falciparum", fill = "P. falciparum") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin     = margin(5, 5, 0, 0)
+  )
+totaldef_falciparum
+```
+
+### Derivative
+```{r}
+x_grid_total_falciparum <- total_falciparum_ci$def_ha
+
+spline_boot_total_falciparum <- apply(boot_total_falciparum, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_total_falciparum, y_boot, df = 7, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_total_falciparum, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_total_falciparum, deriv = 1)$y
+  )
+})
+
+fitted_boot_total_falciparum <- sapply(spline_boot_total_falciparum, `[[`, "fitted")
+deriv_boot_total_falciparum  <- sapply(spline_boot_total_falciparum, `[[`, "deriv")
+
+deriv_mb_total_falciparum <- tibble(
+  def_ha      = x_grid_total_falciparum,
+  .derivative = rowMeans(deriv_boot_total_falciparum),
+  .lower_ci   = apply(deriv_boot_total_falciparum, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_total_falciparum, 1, quantile, 0.975)
+)
+
+deriv_total_falciparum <-
+  ggplot(deriv_mb_total_falciparum, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#ac3044", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_total_falciparum
+```
+
+### Elasticity
+```{r}
+elast_boot_total_falciparum <- deriv_boot_total_falciparum * (x_grid_total_falciparum / fitted_boot_total_falciparum)
+
+elast_mb_total_falciparum <- tibble(
+  def_ha     = x_grid_total_falciparum,
+  elasticity = rowMeans(elast_boot_total_falciparum),
+  lower_ci   = apply(elast_boot_total_falciparum, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_total_falciparum, 1, quantile, 0.975)
+)
+
+elasticity_total_falciparum <-
+  ggplot(data = elast_mb_total_falciparum, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#ac3044") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#ac3044", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(0,8)) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Total)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_total_falciparum
+```
+
+### RR
+```{r}
+ref_col <- which.min(total_falciparum_ci$deforest_km2)
+rr_matrix <- boot_total_falciparum / boot_total_falciparum[, ref_col]
+
+rr_ci_total_falciparum <- total_falciparum_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_total_falciparum <-
+  rr_ci_total_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#ac3044", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#ac3044", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 750, y = 1.1, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(0.9,4)) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_total_falciparum
+```
+
+### E-values
+```{r}
+evalue_total_falciparum <-
+  rr_ci_total_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#ac3044", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#ac3044", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#ac3044", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Total)") +
+  scale_x_continuous(breaks = seq(0, 2000, by = 500),
+                     limits = c(0, 2000),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 6), breaks = seq(0, 6, by = 2)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_total_falciparum
+```
+
+# Primary deforestation
+
+## Both species
+
+### D-R curve
+```{r}
+prim_both <-
+  primary_total_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "Both species")) +
+  geom_line(linewidth = 0.9, aes(col = "Both species")) +
+  scale_color_manual(values = c("Both species" = "#4f5b95")) +
+  scale_fill_manual(values  = c("Both species" = "#4f5b95")) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 500),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Primary)", y = "Predicted malaria cases (mean)",
+       color = "Both species", fill = "Both species") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+prim_both
+
+```
+
+### Derivative
+```{r}
+x_grid_prim <- primary_total_ci$def_ha
+
+spline_boot_prim <- apply(boot_primary_total, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_prim, y_boot, df = 7, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_prim, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_prim, deriv = 1)$y
+  )
+})
+
+fitted_boot_prim <- sapply(spline_boot_prim, `[[`, "fitted")
+deriv_boot_prim  <- sapply(spline_boot_prim, `[[`, "deriv")
+
+deriv_mb_prim <- tibble(
+  def_ha      = x_grid_prim,
+  .derivative = rowMeans(deriv_boot_prim),
+  .lower_ci   = apply(deriv_boot_prim, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_prim, 1, quantile, 0.975)
+)
+
+deriv_prim <-
+  ggplot(deriv_mb_prim, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#4f5b95", alpha = 0.2) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/d (ha)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_prim
+```
+
+### Elasticity
+```{r}
+elast_boot_prim <- deriv_boot_prim * (x_grid_prim / fitted_boot_prim)
+
+elast_mb_prim <- tibble(
+  def_ha     = x_grid_prim,
+  elasticity = rowMeans(elast_boot_prim),
+  lower_ci   = apply(elast_boot_prim, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_prim, 1, quantile, 0.975)
+)
+
+elasticity_prim_both <-
+  ggplot(data = elast_mb_prim, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#4f5b95") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#4f5b95", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Primary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin  = margin(5, 5, 0, 0)
+  )
+elasticity_prim_both
+```
+
+### RR
+```{r}
+ref_col <- which.min(primary_total_ci$deforest_km2)
+rr_matrix <- boot_primary_total / boot_primary_total[, ref_col]
+
+rr_ci_prim <- primary_total_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_prim_both <-
+  rr_ci_prim %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#4f5b95", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 375, y = 1.25, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_prim_both
+```
+
+### E-values
+```{r}
+evalue_prim_both <-
+  rr_ci_prim %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#4f5b95", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#4f5b95", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#4f5b95", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 20), breaks = seq(0, 20, by = 5)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_prim_both
+```
+
+## P. vivax
+
+### D-R curve
+```{r}
+prim_vivax <-
+  primary_vivax_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. vivax")) +
+  geom_line(linewidth = 0.9, aes(col = "P. vivax")) +
+  scale_color_manual(values = c("P. vivax" = "#4f5b95"),
+                     labels = expression(bolditalic("P. vivax"))) +
+  scale_fill_manual(values  = c("P. vivax" = "#4f5b95"),
+                    labels  = expression(bolditalic("P. vivax"))) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Primary)", y = "Predicted malaria cases (mean)",
+       color = "P. vivax", fill = "P. vivax") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+prim_vivax
+```
+
+### Derivative
+```{r}
+x_grid_prim_vivax <- primary_vivax_ci$def_ha
+
+spline_boot_prim_vivax <- apply(boot_primary_vivax, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_prim_vivax, y_boot, df = 4, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_prim_vivax, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_prim_vivax, deriv = 1)$y
+  )
+})
+
+fitted_boot_prim_vivax <- sapply(spline_boot_prim_vivax, `[[`, "fitted")
+deriv_boot_prim_vivax  <- sapply(spline_boot_prim_vivax, `[[`, "deriv")
+
+deriv_mb_prim_vivax <- tibble(
+  def_ha      = x_grid_prim_vivax,
+  .derivative = rowMeans(deriv_boot_prim_vivax),
+  .lower_ci   = apply(deriv_boot_prim_vivax, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_prim_vivax, 1, quantile, 0.975)
+)
+
+deriv_prim_vivax <-
+  ggplot(deriv_mb_prim_vivax, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#4f5b95", alpha = 0.2) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1300),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Primary)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_prim_vivax
+```
+
+### Elasticity
+```{r}
+elast_boot_prim_vivax <- deriv_boot_prim_vivax * (x_grid_prim_vivax / fitted_boot_prim_vivax)
+
+elast_mb_prim_vivax <- tibble(
+  def_ha     = x_grid_prim_vivax,
+  elasticity = rowMeans(elast_boot_prim_vivax),
+  lower_ci   = apply(elast_boot_prim_vivax, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_prim_vivax, 1, quantile, 0.975)
+)
+
+elasticity_prim_vivax <-
+  ggplot(data = elast_mb_prim_vivax, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#4f5b95") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#4f5b95", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Primary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_prim_vivax
+```
+
+### RR
+```{r}
+ref_col <- which.min(primary_vivax_ci$deforest_km2)
+rr_matrix <- boot_primary_vivax / boot_primary_vivax[, ref_col]
+
+rr_ci_prim_vivax <- primary_vivax_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_prim_vivax <-
+  rr_ci_prim_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#4f5b95", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 325, y = 1.25, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_prim_vivax
+```
+
+### E-values
+```{r}
+evalue_prim_vivax <-
+  rr_ci_prim_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#4f5b95", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#4f5b95", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#4f5b95", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 25), breaks = seq(0, 25, by = 5)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_prim_vivax
+```
+
+## P. falciparum
+
+### D-R curve
+```{r}
+prim_falciparum <-
+  primary_falciparum_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. falciparum")) +
+  geom_line(linewidth = 0.9, aes(col = "P. falciparum")) +
+  scale_color_manual(values = c("P. falciparum" = "#4f5b95"),
+                     labels = expression(bolditalic("P. falciparum"))) +
+  scale_fill_manual(values  = c("P. falciparum" = "#4f5b95"),
+                    labels  = expression(bolditalic("P. falciparum"))) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Primary)", y = "Predicted malaria cases (mean)",
+       color = "P. falciparum", fill = "P. falciparum") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+prim_falciparum
+```
+
+### Derivative
+```{r}
+x_grid_prim_falciparum <- primary_falciparum_ci$def_ha
+
+spline_boot_prim_falciparum <- apply(boot_primary_falciparum, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_prim_falciparum, y_boot, df = 18, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_prim_falciparum, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_prim_falciparum, deriv = 1)$y
+  )
+})
+
+fitted_boot_prim_falciparum <- sapply(spline_boot_prim_falciparum, `[[`, "fitted")
+deriv_boot_prim_falciparum  <- sapply(spline_boot_prim_falciparum, `[[`, "deriv")
+
+deriv_mb_prim_falciparum <- tibble(
+  def_ha      = x_grid_prim_falciparum,
+  .derivative = rowMeans(deriv_boot_prim_falciparum),
+  .lower_ci   = apply(deriv_boot_prim_falciparum, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_prim_falciparum, 1, quantile, 0.975)
+)
+
+deriv_prim_falciparum <-
+  ggplot(deriv_mb_prim_falciparum, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#4f5b95", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(-5, 1.5), breaks = seq(-5, 1.5, by = 1)) +
+  labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Primary)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_prim_falciparum
+```
+
+### Elasticity
+```{r}
+elast_boot_prim_falciparum <- deriv_boot_prim_falciparum * (x_grid_prim_falciparum / fitted_boot_prim_falciparum)
+
+elast_mb_prim_falciparum <- tibble(
+  def_ha     = x_grid_prim_falciparum,
+  elasticity = rowMeans(elast_boot_prim_falciparum),
+  lower_ci   = apply(elast_boot_prim_falciparum, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_prim_falciparum, 1, quantile, 0.975)
+)
+
+elasticity_prim_falciparum <-
+  ggplot(data = elast_mb_prim_falciparum, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#4f5b95") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#4f5b95", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Primary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_prim_falciparum
+```
+
+### RR
+```{r}
+ref_col <- which.min(primary_falciparum_ci$deforest_km2)
+rr_matrix <- boot_primary_falciparum / boot_primary_falciparum[, ref_col]
+
+rr_ci_prim_falciparum <- primary_falciparum_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_prim_falciparum <-
+  rr_ci_prim_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#4f5b95", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#4f5b95", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 200, y = 1.1, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_prim_falciparum
+```
+
+### E-values
+```{r}
+evalue_prim_falciparum <-
+  rr_ci_prim_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 2])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#4f5b95", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#4f5b95", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#4f5b95", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Primary)") +
+  scale_x_continuous(breaks = seq(0, 1500, by = 250),
+                     limits = c(0, 1500),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 5), breaks = seq(0, 5, by = 1)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_prim_falciparum
+```
+
+# Secondary deforestation
+
+## Both species
+
+### D-R curve
+```{r}
+sec_both <-
+  secondary_total_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "Both species")) +
+  geom_line(linewidth = 0.9, aes(col = "Both species")) +
+  scale_color_manual(values = c("Both species" = "#497a53")) +
+  scale_fill_manual(values  = c("Both species" = "#497a53")) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Secondary)", y = "Predicted malaria cases (mean)",
+       color = "Both species", fill = "Both species") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+sec_both
+```
+
+### Derivative
+```{r}
+x_grid_second <- secondary_total_ci$def_ha
+
+spline_boot_second <- apply(boot_secondary_total, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_second, y_boot, df = 15)
+  list(
+    fitted = predict(ss, x = x_grid_second, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_second, deriv = 1)$y
+  )
+})
+
+fitted_boot_second <- sapply(spline_boot_second, `[[`, "fitted")
+deriv_boot_second  <- sapply(spline_boot_second, `[[`, "deriv")
+
+deriv_mb_second <- tibble(
+  def_ha      = x_grid_second,
+  .derivative = rowMeans(deriv_boot_second),
+  .lower_ci   = apply(deriv_boot_second, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_second, 1, quantile, 0.975)
+)
+
+deriv_second <-
+  ggplot(deriv_mb_second, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_second
+```
+
+### Elasticity
+```{r}
+elast_boot_second <- deriv_boot_second * (x_grid_second / fitted_boot_second)
+
+elast_mb_second <- tibble(
+  def_ha     = x_grid_second,
+  elasticity = rowMeans(elast_boot_second),
+  lower_ci   = apply(elast_boot_second, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_second, 1, quantile, 0.975)
+)
+
+elasticity_second_both <-
+  ggplot(data = elast_mb_second, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#497a53") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#497a53", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_second_both
+```
+
+### RR
+```{r}
+ref_col <- which.min(secondary_total_ci$deforest_km2)
+rr_matrix <- boot_secondary_total / boot_secondary_total[, ref_col]
+
+rr_ci_second <- secondary_total_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_second_both <-
+  rr_ci_second %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#497a53", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 150, y = 1.02, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_second_both
+```
+
+### E-values
+```{r}
+evalue_second_both <-
+  rr_ci_second %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 3])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#497a53", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#497a53", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#497a53", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 22), breaks = seq(0, 22, by = 4)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_second_both
+```
+
+## P. vivax
+
+### D-R curve
+```{r}
+sec_vivax <-
+  secondary_vivax_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. vivax")) +
+  geom_line(linewidth = 0.9, aes(col = "P. vivax")) +
+  scale_color_manual(values = c("P. vivax" = "#497a53"),
+                     labels = expression(bolditalic("P. vivax"))) +
+  scale_fill_manual(values  = c("P. vivax" = "#497a53"),
+                    labels  = expression(bolditalic("P. vivax"))) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(x = "Lagged-Deforestation (Secondary)", y = "Predicted malaria cases (mean)",
+       color = "P. vivax", fill = "P. vivax") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+sec_vivax
+```
+
+### Derivative
+```{r}
+x_grid_second_vivax <- secondary_vivax_ci$def_ha
+
+spline_boot_second_vivax <- apply(boot_secondary_vivax, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_second_vivax, y_boot, df = 15, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_second_vivax, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_second_vivax, deriv = 1)$y
+  )
+})
+
+fitted_boot_second_vivax <- sapply(spline_boot_second_vivax, `[[`, "fitted")
+deriv_boot_second_vivax  <- sapply(spline_boot_second_vivax, `[[`, "deriv")
+
+deriv_mb_second_vivax <- tibble(
+  def_ha      = x_grid_second_vivax,
+  .derivative = rowMeans(deriv_boot_second_vivax),
+  .lower_ci   = apply(deriv_boot_second_vivax, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_second_vivax, 1, quantile, 0.975)
+)
+
+deriv_second_vivax <-
+  ggplot(deriv_mb_second_vivax, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/d(ha)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_second_vivax
+```
+
+### Elasticity
+```{r}
+elast_boot_second_vivax <- deriv_boot_second_vivax * (x_grid_second_vivax / fitted_boot_second_vivax)
+
+elast_mb_second_vivax <- tibble(
+  def_ha     = x_grid_second_vivax,
+  elasticity = rowMeans(elast_boot_second_vivax),
+  lower_ci   = apply(elast_boot_second_vivax, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_second_vivax, 1, quantile, 0.975)
+)
+
+elasticity_second_vivax <-
+  ggplot(data = elast_mb_second_vivax, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#497a53") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#497a53", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_second_vivax
+```
+
+### RR
+```{r}
+ref_col <- which.min(secondary_vivax_ci$deforest_km2)
+rr_matrix <- boot_secondary_vivax / boot_secondary_vivax[, ref_col]
+
+rr_ci_second_vivax <- secondary_vivax_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_second_vivax <-
+  rr_ci_second_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#497a53", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 150, y = 1.02, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_second_vivax
+```
+
+### E-values
+```{r}
+evalue_second_vivax <-
+  rr_ci_second_vivax %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 3])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#497a53", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#497a53", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#497a53", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 20), breaks = seq(0, 20, by = 4)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_second_vivax
+```
+
+## P. falciparum
+
+### D-R curve
+```{r}
+sec_falciparum <-
+  secondary_falciparum_ci %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper)) +
+  geom_ribbon(alpha = .2, linetype = 0, aes(fill = "P. falciparum")) +
+  geom_line(linewidth = 0.9, aes(col = "P. falciparum")) +
+  scale_color_manual(values = c("P. falciparum" = "#497a53"),
+                     labels = expression(bolditalic("P. falciparum"))) +
+  scale_fill_manual(values  = c("P. falciparum" = "#497a53"),
+                    labels  = expression(bolditalic("P. falciparum"))) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  
+  scale_y_continuous(limits = c(0,8000),
+                     breaks = seq(0,8000, 2500)) +
+  labs(x = "Lagged-Deforestation (Secondary)", y = "Predicted malaria cases (mean)",
+       color = "P. falciparum", fill = "P. falciparum") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line       = element_line(color = "black", linewidth = 0.45),
+    axis.ticks      = element_line(color = "black", linewidth = 0.35),
+    axis.text       = element_text(color = "black"),
+    axis.title      = element_text(color = "black"),
+    legend.title    = element_blank(),
+    legend.position = c(.3, .7),
+    legend.text     = element_text(face = "bold", size = 15),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+sec_falciparum
+```
+
+### Derivative
+```{r}
+x_grid_second_falciparum <- secondary_falciparum_ci$def_ha
+
+spline_boot_second_falciparum <- apply(boot_secondary_falciparum, 1, function(y_boot) {
+  ss <- smooth.spline(x_grid_second_falciparum, y_boot, df = 15, cv = TRUE)
+  list(
+    fitted = predict(ss, x = x_grid_second_falciparum, deriv = 0)$y,
+    deriv  = predict(ss, x = x_grid_second_falciparum, deriv = 1)$y
+  )
+})
+
+fitted_boot_second_falciparum <- sapply(spline_boot_second_falciparum, `[[`, "fitted")
+deriv_boot_second_falciparum  <- sapply(spline_boot_second_falciparum, `[[`, "deriv")
+
+deriv_mb_second_falciparum <- tibble(
+  def_ha      = x_grid_second_falciparum,
+  .derivative = rowMeans(deriv_boot_second_falciparum),
+  .lower_ci   = apply(deriv_boot_second_falciparum, 1, quantile, 0.025),
+  .upper_ci   = apply(deriv_boot_second_falciparum, 1, quantile, 0.975)
+)
+
+deriv_second_falciparum <-
+  ggplot(deriv_mb_second_falciparum, aes(x = def_ha, y = .derivative)) +
+  geom_line(color = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#497a53", alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "d(cases)/d(ha)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 10, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 14),
+    axis.title   = element_text(color = "black", size = 15),
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    plot.margin  = margin(0, 0, 0, 0)
+  )
+deriv_second_falciparum
+```
+
+### Elasticity
+```{r}
+elast_boot_second_falciparum <- deriv_boot_second_falciparum * (x_grid_second_falciparum / fitted_boot_second_falciparum)
+
+elast_mb_second_falciparum <- tibble(
+  def_ha     = x_grid_second_falciparum,
+  elasticity = rowMeans(elast_boot_second_falciparum),
+  lower_ci   = apply(elast_boot_second_falciparum, 1, quantile, 0.025),
+  upper_ci   = apply(elast_boot_second_falciparum, 1, quantile, 0.975)
+)
+
+elasticity_second_falciparum <-
+  ggplot(data = elast_mb_second_falciparum, aes(x = def_ha, y = elasticity * 10)) +
+  geom_line(color = "#497a53") +
+  geom_ribbon(aes(ymin = lower_ci * 10, ymax = upper_ci * 10), fill = "#497a53", alpha = .2) +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Secondary)") +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+elasticity_second_falciparum
+```
+
+### RR
+```{r}
+ref_col <- which.min(secondary_falciparum_ci$deforest_km2)
+rr_matrix <- boot_secondary_falciparum / boot_secondary_falciparum[, ref_col]
+
+rr_ci_second_falciparum <- secondary_falciparum_ci %>%
+  mutate(
+    RR_mean  = apply(rr_matrix, 2, mean),
+    RR_lower = apply(rr_matrix, 2, quantile, 0.025, na.rm = TRUE),
+    RR_upper = apply(rr_matrix, 2, quantile, 0.975, na.rm = TRUE)
+  ) %>%
+  as_tibble()
+
+rr_second_falciparum <-
+  rr_ci_second_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot() +
+  geom_line(aes(x = def_ha, y = RR_mean), col = "#497a53", linewidth = 0.9) +
+  geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#497a53", alpha = .2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  annotate("text", x = 150, y = 1.02, size = 5, label = "RR = 1 (ref.)", fontface = "bold") +
+  labs(y = "Risk Ratio", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  theme_classic(base_size = 15, base_family = "sans") +
+  theme(
+    axis.line   = element_line(color = "black", linewidth = 0.45),
+    axis.ticks  = element_line(color = "black", linewidth = 0.35),
+    axis.text   = element_text(color = "black"),
+    axis.title  = element_text(color = "black"),
+    plot.margin = margin(5, 5, 0, 0)
+  )
+rr_second_falciparum
+```
+
+### E-values
+```{r}
+evalue_second_falciparum <-
+  rr_ci_second_falciparum %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  group_by(deforest_km2) %>%
+  nest() %>%
+  mutate(
+    Evalue_test = map(.x = data,
+                      .f = ~evalues.RR(est = .x$RR_mean, lo = .x$RR_lower, hi = .x$RR_upper)),
+    Evalue    = map_dbl(.x = Evalue_test, .f = ~.x[2, 1]),
+    Evalue_ci = map_dbl(.x = Evalue_test, .f = ~.x[2, 3])
+  ) %>%
+  unnest(data) %>%
+  ggplot() +
+  geom_segment(aes(x = def_ha, xend = def_ha, y = Evalue, yend = Evalue_ci),
+               linewidth = .9, col = "#497a53", alpha = .2) +
+  geom_point(aes(x = def_ha, y = Evalue),    col = "#497a53", size = 3) +
+  geom_point(aes(x = def_ha, y = Evalue_ci), col = "#497a53", alpha = .3, size = 3) +
+  labs(y = "E-value", x = "Lagged-Deforestation (Secondary)") +
+  scale_x_continuous(breaks = seq(0, 650, by = 150),
+                     limits = c(0, 650),
+                     expand = expansion(mult = c(0.01, 0.03))) +
+  scale_y_continuous(limits = c(1, 50), breaks = seq(0, 50, by = 10)) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    axis.line    = element_line(color = "black", linewidth = 0.45),
+    axis.ticks   = element_line(color = "black", linewidth = 0.35),
+    axis.text    = element_text(color = "black", size = 10),
+    axis.title   = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    plot.margin  = margin(10, 15, 8, 10)
+  )
+evalue_second_falciparum
+```
+
+# Figures
+
+```{r}
+legend <-
+  bind_rows(primary_total_ci %>% mutate(type = "Primary forest"),
+            secondary_total_ci %>% mutate(type = "Secondary forest")) %>%
+  mutate(def_ha = round(deforest_km2 * 100, 1)) %>%
+  ggplot(aes(x = def_ha, y = mean_cases, ymin = ci_lower, ymax = ci_upper, group = type)) +
+  geom_ribbon(alpha = .2, aes(fill = type), linetype = 0) +
+  geom_line(linewidth = 0.9, aes(col = type)) +
+  scale_color_manual(values = c("Primary forest"   = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+  scale_fill_manual(values  = c("Primary forest"   = "#4f5b95",
+                                "Secondary forest" = "#497a53")) +
+  theme_classic(base_size = 11, base_family = "sans") +
+  theme(
+    legend.position  = "bottom",
+    legend.direction = "vertical",
+    legend.title     = element_blank(),
+    legend.text      = element_text(size = 10),
+    legend.key.width     = unit(1.5, "cm"),
+    legend.key.height    = unit(0.4, "cm"),
+    legend.background    = element_blank(),
+    legend.margin        = margin(t = 4)
+  )
+
+legend_def <- get_legend2(legend)
+```
+
+## Figure 2
+```{r}
+fig2_a <-
+  plot_grid(
+    ggdraw(totaldef_both) +
+  draw_plot(deriv_totaldef, x = .55, y = .12, width = .45, height = .28),
+    rr_totaldef_both,
+    elasticity_totaldef_both,
+    nrow = 1
+  )
+
+ggsave("./figures/figure2.png",dpi = 300, bg = "white", width = 15, height = 5)
+```
+
+## Figure 3
+```{r}
+fig3_a <-
+  plot_grid(
+    ggdraw(prim_both) +
+  draw_plot(deriv_prim, x = .55, y = .12, width = .45, height = .28),
+    rr_prim_both,
+    elasticity_prim_both,
+    nrow = 1
+  )
+```
+
+```{r}
+fig3_b <-
+  plot_grid(
+    ggdraw(sec_both) +
+  draw_plot(deriv_second, x = .45, y = .2, width = .45, height = .28),
+    rr_second_both,
+    elasticity_second_both,
+    nrow = 1
+  )
+
+```
+
+```{r}
+plot_grid(
+  fig3_a,
+  fig3_b,
+  
+  ncol = 1, labels = c("a","b"), label_size = 30, label_y = 1.035
+)
+
+ggsave("./figures/figure3.png", dpi = 300, bg = "white", width = 24, height = 12)
+```
+## Figure 4
+
+```{r}
+fig4_a <-
+  plot_grid(
+    ggdraw(prim_vivax) +
+  draw_plot(deriv_prim_vivax, x = .55, y = .12, width = .45, height = .28),
+    rr_prim_vivax,
+    elasticity_prim_vivax,
+    nrow = 1
+  )
+
+fig4_b <-
+  plot_grid(
+    ggdraw(sec_vivax) +
+  draw_plot(deriv_second_vivax, x = .45, y = .2, width = .45, height = .28),
+    rr_second_vivax,
+    elasticity_second_vivax,
+    nrow = 1
+  )
+
+plot_grid(
+  fig4_a,
+  fig4_b,
+  
+  ncol = 1, labels = c("a","b"), label_y = 1.035, label_size = 30
+)
+
+ggsave("./figures/figure4.png", dpi = 300, bg = "white", width = 24, height = 12)
+```
+
+## Figure 5
+```{r}
+fig5_a <-
+  plot_grid(
+    ggdraw(prim_falciparum) +
+  draw_plot(deriv_prim_falciparum, x = .55, y = .12, width = .45, height = .28),
+    rr_prim_falciparum,
+    elasticity_prim_falciparum,
+    nrow = 1
+  )
+
+fig5_b <-
+  plot_grid(
+    ggdraw(sec_falciparum) +
+  draw_plot(deriv_second_falciparum, x = .45, y = .2, width = .45, height = .28),
+    rr_second_falciparum,
+    elasticity_second_falciparum,
+    nrow = 1
+  )
+
+plot_grid(
+  fig5_a,
+  fig5_b,
+  
+  ncol = 1, labels = c("a","b"), label_y = 1.035, label_size = 30
+)
+
+ggsave("./figures/figure5.png", dpi = 300, bg = "white", width = 24, height = 12)
+```
+
+## Figure 6
+```{r}
+evalue_prim_both
+evalue_prim_vivax
+evalue_prim_falciparum
+
+evalue_second_both
+evalue_second_vivax
+evalue_second_falciparum
+```

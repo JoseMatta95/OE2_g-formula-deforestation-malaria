@@ -184,10 +184,11 @@ run_natural_course <- function(base_data, conf_models_by_year,
 # y simula el forward loop para cada punto de la grilla a_grid.
 # Devuelve un vector numérico de longitud length(a_grid).
 
-one_boot_iter <- function(b, a_grid, neighbors_fixed,
+one_boot_iter <- function(b, a_grid,
                           list_conf_formulas, f_y_year,
                           year_seq, t0, district_ids, n_mc, malaria_data,
-                          exposure_var = "log_deforest_km2_lag") {
+                          exposure_var  = "log_deforest_km2_lag",
+                          spillover_var = "log_mean_neighbors_deforest") {
 
   replace_lags_with_sim <- function(df, suffix) {
     sim_cols <- grep(paste0(suffix, "$"), names(df), value = TRUE)
@@ -242,8 +243,8 @@ one_boot_iter <- function(b, a_grid, neighbors_fixed,
       }
 
       mc_a <- mc_a %>% mutate(
-        !!sym(exposure_var)         := a_val,
-        log_mean_neighbors_deforest  = neighbors_fixed
+        !!sym(exposure_var)  := a_val,
+        !!sym(spillover_var) := a_val
       )
 
       mc_for_outcome <- mc_a
@@ -346,9 +347,10 @@ run_natural_course_sub <- function(base_data, conf_models_by_year,
 # =============================================================================
 
 run_dose_response <- function(mc_data, conf_models_by_year, outcome_models_by_year,
-                              a_grid, neighbors_fixed, year_seq, t0,
+                              a_grid, year_seq, t0,
                               id_col        = "mc_id",
                               exposure_var  = "log_deforest_km2_lag",
+                              spillover_var = "log_mean_neighbors_deforest",
                               years_exclude = NULL) {
 
   replace_lags_with_sim <- function(df, suffix) {
@@ -382,8 +384,8 @@ run_dose_response <- function(mc_data, conf_models_by_year, outcome_models_by_ye
       }
 
       mc_a <- mc_a %>% mutate(
-        !!sym(exposure_var)         := a_val,
-        log_mean_neighbors_deforest  = neighbors_fixed
+        !!sym(exposure_var)  := a_val,
+        !!sym(spillover_var) := a_val
       )
 
       mc_for_outcome <- mc_a
@@ -401,7 +403,7 @@ run_dose_response <- function(mc_data, conf_models_by_year, outcome_models_by_ye
 
       if (i > t0) {
         m_y_i <- outcome_models_by_year[[as.character(i)]]
-        nd_y <- replace_lags_with_sim(mc_for_outcome, "_sim_a")
+        nd_y  <- replace_lags_with_sim(mc_for_outcome, "_sim_a")
         pred_list[[as.character(i)]] <- predict(m_y_i, newdata = nd_y, type = "response")
       }
     }
@@ -417,3 +419,17 @@ run_dose_response <- function(mc_data, conf_models_by_year, outcome_models_by_ye
   tibble(a_grid = a_grid, mean_cases = mean_cases_vec)
 }
 
+
+# get_legend2 FUNCTION ----
+
+get_legend2 <- function(plot, legend = NULL) {
+  gt <- if (inherits(plot, "ggplot")) ggplotGrob(plot)
+  else if (inherits(plot, "grob")) plot
+  else stop("No es ggplot ni grob")
+  pattern <- "guide-box"
+  if (!is.null(legend)) pattern <- paste0(pattern, "-", legend)
+  idx <- grep(pattern, gt$layout$name)
+  nonz <- which(!vapply(gt$grobs[idx], inherits, logical(1), "zeroGrob"))
+  if (length(nonz)) return(gt$grobs[[idx[nonz[1]]]])
+  return(NULL)
+}
