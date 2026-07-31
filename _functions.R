@@ -73,13 +73,15 @@ calc_spillover_continuous <- function(data_sf, radio_km = 5,
       cat("  Año", unique(.x$year), "- Vecinos encontrados:",
           round(mean(rowSums(vecindad)), 1), "por distrito (promedio)\n")
 
-      # Promedio en escala km² (sin log — se transforma fuera de esta función)
+      # Promedio en escala km²
       .x$mean_neighbors_km2 <- apply(vecindad, 1, function(vecinos) {
         if (sum(vecinos) == 0) return(.x[[deforest_var]][which(!vecinos)[1]])
         mean(.x[[deforest_var]][vecinos], na.rm = TRUE)
       })
 
-      .x$log_mean_neighbors_deforest <- log(.x$mean_neighbors_km2 + 1)
+      # log simple: misma escala que la exposición (log_mapbiomas_*_km2_lag),
+      # necesario porque el bucle de la g-formula asigna el mismo a_val a ambas
+      .x$log_mean_neighbors_deforest <- log(.x$mean_neighbors_km2)
 
       .x$sd_neighbors_km2 <- apply(vecindad, 1, function(vecinos) {
         if (sum(vecinos) <= 1) return(0)

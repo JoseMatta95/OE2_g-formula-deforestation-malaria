@@ -123,7 +123,8 @@ prep_malaria_data <- function(csv_path, distritos) {
     left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
     st_as_sf()
 
-  spill_cont <- calc_spillover_continuous(base_sf, radio_km = 2) %>%
+  spill_cont <- calc_spillover_continuous(base_sf, radio_km = 2,
+      deforest_var = "mapbiomas_total_def_km2_lag") %>%
     dplyr::select(year, iddist, log_mean_neighbors_deforest)
 
   spill_primary <- calc_spillover_continuous(base_sf, radio_km = 2,
@@ -374,6 +375,96 @@ malaria [outcome,pos="0.241,-0.082"]
 "wi 0" -> "wi 1"
 "wi 1" -> "healthcare access" [pos="-0.150,0.051"]
 "wi 1" -> malaria
+}
+'
+)
+```
+
+
+```{r}
+# DAG SIMPLIFIED — nombres reales de las variables
+
+dag_v2_named <- dagitty(
+  ' dag {
+bb="-0.5,-0.5,0.5,0.5"
+"deforestación 0" [exposure,pos="-0.185,-0.086"]
+"SPEI 0" [pos="-0.337,-0.113"]
+"SPEI 1" [pos="0.004,-0.138"]
+"educación primaria 0" [pos="-0.294,0.238"]
+"educación primaria 1" [pos="-0.006,0.230"]
+"acceso a salud" [pos="-0.101,0.346"]
+"EVI 0" [pos="-0.333,-0.329"]
+"EVI 1" [pos="-0.007,-0.322"]
+"uso suelo antropogénico 0" [pos="-0.328,0.152"]
+"uso suelo antropogénico 1" [pos="0.000,0.142"]
+"migración 0" [pos="-0.349,-0.032"]
+"migración 1" [pos="0.009,-0.038"]
+"extracción petrolera" [pos="-0.208,-0.458"]
+"precipitación 0" [pos="-0.343,0.062"]
+"precipitación 1" [pos="0.011,0.051"]
+"áreas protegidas" [pos="-0.223,0.291"]
+"RTD 0" [pos="-0.344,-0.200"]
+"RTD 1" [pos="-0.001,-0.217"]
+"pobreza 0" [pos="-0.310,-0.397"]
+"pobreza 1" [pos="-0.009,-0.400"]
+malaria [outcome,pos="0.241,-0.082"]
+"deforestación 0" -> "SPEI 1"
+"deforestación 0" -> "EVI 1"
+"deforestación 0" -> "uso suelo antropogénico 1"
+"deforestación 0" -> "migración 1"
+"deforestación 0" -> "precipitación 1"
+"deforestación 0" -> "RTD 1"
+"deforestación 0" -> malaria [pos="-0.115,-0.085"]
+"SPEI 0" -> "deforestación 0"
+"SPEI 0" -> "SPEI 1"
+"SPEI 1" -> malaria
+"educación primaria 0" -> "deforestación 0"
+"educación primaria 0" -> "educación primaria 1"
+"educación primaria 0" -> "acceso a salud" [pos="-0.261,0.389"]
+"educación primaria 1" -> "acceso a salud"
+"educación primaria 1" -> malaria
+"acceso a salud" -> malaria [pos="0.117,0.367"]
+"EVI 0" -> "deforestación 0"
+"EVI 0" -> "EVI 1"
+"EVI 0" -> "uso suelo antropogénico 1" [pos="-0.260,0.008"]
+"EVI 0" -> "migración 1"
+"EVI 1" -> malaria
+"uso suelo antropogénico 0" -> "deforestación 0"
+"uso suelo antropogénico 0" -> "EVI 1" [pos="-0.100,-0.056"]
+"uso suelo antropogénico 0" -> "uso suelo antropogénico 1"
+"uso suelo antropogénico 0" -> "migración 1"
+"uso suelo antropogénico 1" -> malaria
+"migración 0" -> "deforestación 0"
+"migración 0" -> "EVI 1" [pos="-0.199,-0.237"]
+"migración 0" -> "uso suelo antropogénico 1"
+"migración 0" -> "migración 1" [pos="-0.182,0.011"]
+"migración 1" -> malaria
+"extracción petrolera" -> "deforestación 0" [pos="-0.122,-0.295"]
+"extracción petrolera" -> malaria [pos="0.023,-0.498"]
+"precipitación 0" -> "deforestación 0"
+"precipitación 0" -> "SPEI 1" [pos="-0.067,0.029"]
+"precipitación 0" -> "precipitación 1"
+"precipitación 1" -> malaria
+"áreas protegidas" -> "deforestación 0"
+"áreas protegidas" -> "EVI 0"
+"áreas protegidas" -> "EVI 1"
+"áreas protegidas" -> "uso suelo antropogénico 0"
+"áreas protegidas" -> "uso suelo antropogénico 1"
+"áreas protegidas" -> "migración 1"
+"áreas protegidas" -> "extracción petrolera" [pos="-0.295,-0.262"]
+"áreas protegidas" -> malaria [pos="0.052,0.384"]
+"RTD 0" -> "deforestación 0"
+"RTD 0" -> "SPEI 1" [pos="-0.139,-0.199"]
+"RTD 0" -> "RTD 1"
+"RTD 1" -> malaria
+"pobreza 0" -> "deforestación 0"
+"pobreza 0" -> "acceso a salud" [pos="-0.198,0.183"]
+"pobreza 0" -> "EVI 1"
+"pobreza 0" -> "uso suelo antropogénico 1"
+"pobreza 0" -> "migración 1"
+"pobreza 0" -> "pobreza 1"
+"pobreza 1" -> "acceso a salud" [pos="-0.150,0.051"]
+"pobreza 1" -> malaria
 }
 '
 )

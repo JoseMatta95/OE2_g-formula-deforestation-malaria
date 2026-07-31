@@ -1,0 +1,245 @@
+---
+title: "Natural Course — Deforestación y Malaria (Loreto)"
+output: html_document
+date: "2026-06-27"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(glmmTMB)
+
+source("./_functions.R")
+```
+
+```{r}
+malaria_data <- read.csv("./Data/final_data/malaria_data.csv")
+
+year_seq <- sort(unique(malaria_data$year))
+t0       <- min(year_seq)
+```
+
+```{r}
+make_nc_summary <- function(nc_raw, obs_data) {
+  obs_mean <- obs_data %>%
+    filter(year > t0) %>%
+    group_by(year) %>%
+    summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+
+  nc_raw %>%
+    group_by(year) %>%
+    summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+    left_join(obs_mean, by = "year")
+}
+
+calc_metrics <- function(df) {
+  df %>%
+    filter(!(year %in% c(2012, 2014, 2016))) %>%
+    summarise(
+      cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 3),
+      rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1)
+    )
+}
+
+plot_nc <- function(nc_sum, title = "") {
+  nc_sum %>%
+    pivot_longer(cols = c(mean_predicted, mean_observed),
+                 names_to = "name", values_to = "value") %>%
+    ggplot(aes(x = year, y = value, color = name, group = name)) +
+    geom_line(linewidth = 1.2) +
+    scale_x_continuous(breaks = seq(2010, 2020, by = 1)) +
+    scale_color_manual(
+      values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+      labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")
+    ) +
+    labs(x = "Year", y = "Mean cases", color = NULL, title = title) +
+    theme_classic(base_size = 11) +
+    theme(
+      axis.line         = element_line(color = "black", linewidth = 0.45),
+      axis.ticks        = element_line(color = "black", linewidth = 0.35),
+      axis.text         = element_text(color = "black", size = 10),
+      axis.title        = element_text(color = "black", size = 11),
+      axis.title.x      = element_text(margin = margin(t = 8)),
+      axis.title.y      = element_text(margin = margin(r = 8)),
+      legend.position   = "bottom",
+      legend.text       = element_text(size = 10),
+      legend.key.width  = unit(1.5, "cm"),
+      legend.key.height = unit(0.4, "cm"),
+      legend.background = element_blank(),
+      plot.margin       = margin(10, 15, 8, 10)
+    )
+}
+```
+
+---
+
+# 1. Geobosques 
+
+```{r}
+f_evi_geo       <- evi_dist ~ 1 + log_deforest_km2_lag + prop_migration_lag + protected_area_total +
+                     cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_geo <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                     protected_area_total + evi_dist_lag + wi_prop_lag + log_deforest_km2_lag
+f_temp_geo      <- trange ~ 1 + trange_lag + log_deforest_km2_lag
+f_dr_geo        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_deforest_km2_lag
+f_prep_geo      <- prep_dist ~ 1 + prep_dist_lag + log_deforest_km2_lag
+f_migration_geo <- prop_migration ~ 1 + prop_migration_lag + log_deforest_km2_lag + protected_area_total +
+                     cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_geo <- list(f_evi_geo, f_temp_geo, f_dr_geo, f_prep_geo, f_anthropic_geo, f_migration_geo)
+
+f_y_geo <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_deforest_km2_lag + log_mean_neighbors_deforest +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
+
+```{r}
+conf_geo <- list()
+for (i in year_seq) {
+  data_i <- malaria_data %>% filter(year == i)
+  conf_geo[[as.character(i)]] <- lapply(list_conf_geo, function(f) glm(f, data = data_i))
+}
+
+outcome_geo <- list()
+for (i in year_seq[year_seq > t0]) {
+  outcome_geo[[as.character(i)]] <- glmmTMB(f_y_geo, data = malaria_data %>% filter(year == i), family = nbinom1())
+}
+```
+
+```{r}
+set.seed(123)
+nc_geo     <- run_natural_course(malaria_data, conf_geo, outcome_geo, year_seq, t0, id_col = "iddist")
+nc_geo_sum <- make_nc_summary(nc_geo, malaria_data)
+```
+
+## Métricas
+
+```{r}
+print(calc_metrics(nc_geo_sum))
+```
+
+## Gráficos
+
+```{r, fig.width=8, fig.height=4}
+print(plot_nc(nc_geo_sum, "Geobosques — Total"))
+```
+
+---
+
+# 2. MapBiomas — Deforestación primaria 
+
+```{r}
+f_evi_primary       <- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total +
+                         cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_primary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                         protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
+f_temp_primary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_primary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_prep_primary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_primary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total +
+                         cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_primary <- list(f_evi_primary, f_temp_primary, f_dr_primary,
+                          f_prep_primary, f_anthropic_primary, f_migration_primary)
+
+f_y_primary <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_primary_km2_lag + log_mean_neighbors_deforest_primary +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
+
+```{r}
+conf_primary <- list()
+for (i in year_seq) {
+  data_i <- malaria_data %>% filter(year == i)
+  conf_primary[[as.character(i)]] <- lapply(list_conf_primary, function(f) glm(f, data = data_i))
+}
+
+outcome_primary <- list()
+for (i in year_seq[year_seq > t0]) {
+  outcome_primary[[as.character(i)]] <- glmmTMB(f_y_primary, data = malaria_data %>% filter(year == i), family = nbinom1())
+}
+```
+
+```{r}
+set.seed(123)
+nc_primary     <- run_natural_course(malaria_data, conf_primary, outcome_primary, year_seq, t0, id_col = "iddist")
+nc_primary_sum <- make_nc_summary(nc_primary, malaria_data)
+```
+
+## Métricas
+
+```{r}
+print(calc_metrics(nc_primary_sum))
+```
+
+## Gráficos
+
+```{r, fig.width=8, fig.height=4}
+print(plot_nc(nc_primary_sum, "MapBiomas primaria — Total"))
+```
+
+---
+
+# 3. MapBiomas — Deforestación secundaria 
+
+```{r}
+f_evi_secondary       <- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total +
+                           cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_anthropic_secondary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+                           protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
+f_temp_secondary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_secondary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_prep_secondary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_secondary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total +
+                           cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_secondary <- list(f_evi_secondary, f_temp_secondary, f_dr_secondary,
+                            f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
+
+f_y_secondary <- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_secondary_km2_lag + log_mean_neighbors_deforest_secondary +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
+
+```{r}
+conf_secondary <- list()
+for (i in year_seq) {
+  data_i <- malaria_data %>% filter(year == i)
+  conf_secondary[[as.character(i)]] <- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
+}
+
+outcome_secondary <- list()
+for (i in year_seq[year_seq > t0]) {
+  outcome_secondary[[as.character(i)]] <- glmmTMB(f_y_secondary, data = malaria_data %>% filter(year == i), family = nbinom1())
+}
+```
+
+```{r}
+set.seed(123)
+nc_secondary     <- run_natural_course(malaria_data, conf_secondary, outcome_secondary, year_seq, t0, id_col = "iddist")
+nc_secondary_sum <- make_nc_summary(nc_secondary, malaria_data)
+```
+
+## Métricas
+
+```{r}
+print(calc_metrics(nc_secondary_sum))
+```
+
+## Gráficos
+
+```{r, fig.width=8, fig.height=4}
+print(plot_nc(nc_secondary_sum, "MapBiomas secundaria — Total"))
+```

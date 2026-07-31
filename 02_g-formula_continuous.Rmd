@@ -42,23 +42,6 @@ t0       <- min(year_seq)
 
 ```{r}
 # formulas
-f_evi       <- evi_dist ~ 1 + log_mapbiomas_total_def_km2_lag + prop_migration_lag + protected_area_total +
-                 cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-
-f_anthropic <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
-                 protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_total_def_km2_lag
-
-f_temp      <- trange ~ 1 + trange_lag + log_mapbiomas_total_def_km2_lag
-
-f_dr        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_total_def_km2_lag
-
-f_prep      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_total_def_km2_lag
-
-f_migration <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_total_def_km2_lag + protected_area_total +
-                 cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-
-list_conf_formulas <- list(f_evi, f_temp, f_dr, f_prep, f_anthropic, f_migration)
-
 f_evi_primary       <- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total +
                          cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 f_anthropic_primary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
@@ -98,12 +81,6 @@ f_y_mb_secondary <- malaria_cases ~ 1 +
   edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
   prop_migration_lag + cambio_antropico_notala_lag
 
-f_y_mb_total <- malaria_cases ~ 1 +
-  offset(log(pop_worldp)) +
-  log_mapbiomas_total_def_km2_lag + log_mean_neighbors_deforest +
-  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
-  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
-  prop_migration_lag + cambio_antropico_notala_lag
 ```
 
 ```{r}
@@ -121,11 +98,6 @@ a_grid_mb_secondary <- seq(
   length.out = 50
 )
 
-a_grid_mb_total <- seq(
-  quantile(malaria_data$log_mapbiomas_total_def_km2_lag, 0.05, na.rm = TRUE),
-  quantile(malaria_data$log_mapbiomas_total_def_km2_lag, 0.95, na.rm = TRUE),
-  length.out = 50
-)
 
 ```
 
@@ -144,14 +116,6 @@ mc_data <- bind_rows(lapply(seq_along(sampled_ids), function(j) {
 }))
 ```
 
-```{r}
-# conf_models_total
-conf_models_by_year <- list()
-for (i in year_seq) {
-  data_i <- malaria_data %>% filter(year == i)
-  conf_models_by_year[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
-}
-```
 
 ```{r}
 # conf_models_primary_total
@@ -189,85 +153,6 @@ for (i in year_seq[year_seq > t0]) {
 }
 ```
 
-```{r}
-# outcome_mb_total_total
-outcome_models_mb_total <- list()
-for (i in year_seq[year_seq > t0]) {
-  data_i <- malaria_data %>% filter(year == i)
-  outcome_models_mb_total[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
-}
-```
-
-## Bloque 2. Curso natural
-
-```{r}
-# curso_natural
-set.seed(123)
-nc_obs_raw <- run_natural_course(
-  base_data = malaria_data, conf_models_by_year = conf_models_by_year,
-  outcome_models_by_year = outcome_models_mb_total,
-  year_seq = year_seq, t0 = t0, id_col = "iddist"
-)
-
-obs_mean <- malaria_data %>% filter(year > t0) %>% group_by(year) %>%
-  summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
-
-natural_course_obs <- nc_obs_raw %>%
-  group_by(year) %>% summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
-  left_join(obs_mean, by = "year")
-
-natural_course_obs %>% filter(!(year %in% c(2012, 2014, 2016))) %>%
-  summarise(
-    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 3),
-    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1)
-  ) %>% print()
-```
-
-```{r}
-# nc_plot
-nat_long <- natural_course_obs %>%
-  pivot_longer(cols = c(mean_predicted, mean_observed), names_to = "name", values_to = "value")
-
-p_nat <- ggplot(nat_long,
-                aes(x = (year), y = value, color = name, group = name)) +
-  #geom_point(size = 3) +
-  geom_line(linewidth = 1.2) +
-  scale_alpha_identity() +
-  scale_y_continuous(limits = c(0, 1500)) +
-  scale_x_continuous(breaks = seq(2010,2020, by = 1)) +
-  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
-                     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")) +
-  labs(x = "Year", y = "Mean cases", color = NULL) +
-  
-  
-  #annotate("text", x = 2019, y = 1250, label = "Correlation: 0.984; RMSE: 96",fontface = "bold") + 
-  theme_classic(base_size = 11, base_family = "sans") +
-  theme(
-    # Ejes
-    axis.line        = element_line(color = "black", linewidth = 0.45),
-    axis.ticks       = element_line(color = "black", linewidth = 0.35),
-    axis.text        = element_text(color = "black", size = 10),
-    axis.title       = element_text(color = "black", size = 11),
-    axis.title.x     = element_text(margin = margin(t = 8)),
-    axis.title.y     = element_text(margin = margin(r = 8)),
-
-    # Leyenda
-    legend.position      = "bottom",
-    legend.title         = element_text(face = "bold", size = 10),
-    legend.text          = element_text(size = 10),
-    legend.key.width     = unit(1.5, "cm"),
-    legend.key.height    = unit(0.4, "cm"),
-    legend.background    = element_blank(),
-    legend.margin        = margin(t = 4),
-
-    plot.margin = margin(10, 15, 8, 10)
-  )
-p_nat
-
-ggsave("./figures/fig0.png", dpi = 300, width = 9, height = 6)
-ggsave("./figures/fig0.pdf", dpi = 300, width = 9, height = 6)
-
-```
 
 ## Bloque 3. Curva dosis-respuesta — Estimación puntual
 
@@ -306,21 +191,6 @@ dr_mb_secondary %>%
   geom_line(aes(x = deforest_km2, y = mean_cases))
 ```
 
-```{r}
-# dr_mb_total_total
-set.seed(123)
-dr_mb_total <- run_dose_response(
-  mc_data = mc_data, conf_models_by_year = conf_models_by_year,
-  outcome_models_by_year = outcome_models_mb_total,
-  a_grid = a_grid_mb_total, year_seq = year_seq, t0 = t0,
-  exposure_var  = "log_mapbiomas_total_def_km2_lag",
-  spillover_var = "log_mean_neighbors_deforest"
-) %>% mutate(deforest_km2 = exp(a_grid))
-
-dr_mb_total %>%
-  ggplot() +
-  geom_line(aes(x = deforest_km2, y = mean_cases))
-```
 
 ## Bloque 4. Bootstrap
 
@@ -367,26 +237,6 @@ dr_mb_secondary_ci <- dr_mb_secondary %>%
          ci_upper = apply(boot_matrix_mb_secondary, 2, quantile, 0.975, na.rm = TRUE))
 ```
 
-```{r}
-# bootstrap_mb_total_total
-set.seed(123)
-boot_list_mb_total <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_total,
-                list_conf_formulas, f_y_mb_total,
-                year_seq, t0, district_ids, n_mc, malaria_data,
-                exposure_var  = "log_mapbiomas_total_def_km2_lag",
-                spillover_var = "log_mean_neighbors_deforest"),
-  mc.cores = n_cores, mc.set.seed = TRUE)
-
-boot_matrix_mb_total <- do.call(rbind, boot_list_mb_total)
-```
-
-```{r}
-# bootstrap_mb_total_total
-dr_mb_total_ci <- dr_mb_total %>%
-  mutate(ci_lower = apply(boot_matrix_mb_total, 2, quantile, 0.025, na.rm = TRUE),
-         ci_upper = apply(boot_matrix_mb_total, 2, quantile, 0.975, na.rm = TRUE))
-```
 
 # P. VIVAX
 
@@ -402,14 +252,6 @@ mc_data_v <- bind_rows(lapply(seq_along(sampled_ids_v), function(j) {
 }))
 ```
 
-```{r}
-# conf_models_vivax
-conf_models_by_year_v <- list()
-for (i in year_seq) {
-  data_i <- malaria_data_v %>% filter(year == i)
-  conf_models_by_year_v[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
-}
-```
 
 ```{r}
 # conf_models_primary_vivax
@@ -447,14 +289,6 @@ for (i in year_seq[year_seq > t0]) {
 }
 ```
 
-```{r}
-# outcome_mb_total_vivax
-outcome_models_mb_total_v <- list()
-for (i in year_seq[year_seq > t0]) {
-  data_i <- malaria_data_v %>% filter(year == i)
-  outcome_models_mb_total_v[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
-}
-```
 
 ## Bloque 3. Curva dosis-respuesta — Estimación puntual
 
@@ -494,23 +328,6 @@ ggplot(dr_mb_secondary_v, aes(x = deforest_km2, y = mean_cases)) +
   theme_minimal(base_size = 12)
 ```
 
-```{r}
-# dr_mb_total_vivax
-set.seed(123)
-dr_mb_total_v <- run_dose_response(
-  mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_v,
-  outcome_models_by_year = outcome_models_mb_total_v,
-  a_grid = a_grid_mb_total, year_seq = year_seq, t0 = t0,
-  exposure_var  = "log_mapbiomas_total_def_km2_lag",
-  spillover_var = "log_mean_neighbors_deforest"
-) %>% mutate(deforest_km2 = exp(a_grid))
-
-ggplot(dr_mb_total_v, aes(x = deforest_km2, y = mean_cases)) +
-  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
-  labs(x = "Deforestacion total (km²)", y = "Casos predichos",
-       title = "Dosis-respuesta: MapBiomas total — P. vivax") +
-  theme_minimal(base_size = 12)
-```
 
 ## Bloque 4. Bootstrap
 
@@ -550,23 +367,6 @@ dr_mb_secondary_ci_v <- dr_mb_secondary_v %>%
          ci_upper = apply(boot_matrix_mb_secondary_v, 2, quantile, 0.975, na.rm = TRUE))
 ```
 
-```{r}
-# bootstrap_mb_total_vivax
-set.seed(123)
-boot_list_mb_total_v <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_total,
-                list_conf_formulas, f_y_mb_total,
-                year_seq, t0, district_ids_v, n_mc, malaria_data_v,
-                exposure_var  = "log_mapbiomas_total_def_km2_lag",
-                spillover_var = "log_mean_neighbors_deforest"),
-  mc.cores = n_cores, mc.set.seed = TRUE)
-
-boot_matrix_mb_total_v <- do.call(rbind, boot_list_mb_total_v)
-
-dr_mb_total_ci_v <- dr_mb_total_v %>%
-  mutate(ci_lower = apply(boot_matrix_mb_total_v, 2, quantile, 0.025, na.rm = TRUE),
-         ci_upper = apply(boot_matrix_mb_total_v, 2, quantile, 0.975, na.rm = TRUE))
-```
 
 # P. FALCIPARUM
 
@@ -582,14 +382,6 @@ mc_data_f <- bind_rows(lapply(seq_along(sampled_ids_f), function(j) {
 }))
 ```
 
-```{r}
-# conf_models_falciparum
-conf_models_by_year_f <- list()
-for (i in year_seq) {
-  data_i <- malaria_data_f %>% filter(year == i)
-  conf_models_by_year_f[[as.character(i)]] <- lapply(list_conf_formulas, function(f) glm(f, data = data_i))
-}
-```
 
 ```{r}
 # conf_models_primary_falciparum
@@ -610,7 +402,6 @@ for (i in year_seq) {
 ```
 
 
-
 ```{r}
 # outcome_mb_primary_falciparum
 outcome_models_mb_primary_f <- list()
@@ -629,14 +420,6 @@ for (i in year_seq[year_seq > t0]) {
 }
 ```
 
-```{r}
-# outcome_mb_total_falciparum
-outcome_models_mb_total_f <- list()
-for (i in year_seq[year_seq > t0]) {
-  data_i <- malaria_data_f %>% filter(year == i)
-  outcome_models_mb_total_f[[as.character(i)]] <- glmmTMB::glmmTMB(f_y_mb_total, data = data_i, family = nbinom1())
-}
-```
 
 ## Bloque 3. Curva dosis-respuesta — Estimación puntual
 
@@ -650,6 +433,10 @@ dr_mb_primary_f <- run_dose_response(
   exposure_var  = "log_mapbiomas_def_primary_km2_lag",
   spillover_var = "log_mean_neighbors_deforest_primary"
 ) %>% mutate(deforest_km2 = exp(a_grid))
+
+ggplot(dr_mb_primary_f, aes(x = deforest_km2, y = mean_cases)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 1.8) +
+  theme_minimal(base_size = 12)
 ```
 
 ```{r}
@@ -664,17 +451,6 @@ dr_mb_secondary_f <- run_dose_response(
 ) %>% mutate(deforest_km2 = exp(a_grid))
 ```
 
-```{r}
-# dr_mb_total_falciparum
-set.seed(123)
-dr_mb_total_f <- run_dose_response(
-  mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_f,
-  outcome_models_by_year = outcome_models_mb_total_f,
-  a_grid = a_grid_mb_total, year_seq = year_seq, t0 = t0,
-  exposure_var  = "log_mapbiomas_total_def_km2_lag",
-  spillover_var = "log_mean_neighbors_deforest"
-) %>% mutate(deforest_km2 = exp(a_grid))
-```
 
 ## Bloque 4. Bootstrap
 
@@ -714,23 +490,6 @@ dr_mb_secondary_ci_f <- dr_mb_secondary_f %>%
          ci_upper = apply(boot_matrix_mb_secondary_f, 2, quantile, 0.975, na.rm = TRUE))
 ```
 
-```{r}
-# bootstrap_mb_total_falciparum
-set.seed(123)
-boot_list_mb_total_f <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_total,
-                list_conf_formulas, f_y_mb_total,
-                year_seq, t0, district_ids_f, n_mc, malaria_data_f,
-                exposure_var  = "log_mapbiomas_total_def_km2_lag",
-                spillover_var = "log_mean_neighbors_deforest"),
-  mc.cores = n_cores, mc.set.seed = TRUE)
-
-boot_matrix_mb_total_f <- do.call(rbind, boot_list_mb_total_f)
-
-dr_mb_total_ci_f <- dr_mb_total_f %>%
-  mutate(ci_lower = apply(boot_matrix_mb_total_f, 2, quantile, 0.025, na.rm = TRUE),
-         ci_upper = apply(boot_matrix_mb_total_f, 2, quantile, 0.975, na.rm = TRUE))
-```
 
 ```{r}
 # save_data
@@ -739,22 +498,16 @@ write.csv(boot_matrix_mb_primary,     "./Data/final_data/boot_matrix_mb_primary.
 write.csv(dr_mb_primary_ci,           "./Data/final_data/dr_mb_primary_ci.csv",                   row.names = FALSE)
 write.csv(boot_matrix_mb_secondary,   "./Data/final_data/boot_matrix_mb_secondary.csv",           row.names = FALSE)
 write.csv(dr_mb_secondary_ci,         "./Data/final_data/dr_mb_secondary_ci.csv",                 row.names = FALSE)
-write.csv(boot_matrix_mb_total,       "./Data/final_data/boot_matrix_mb_total.csv",               row.names = FALSE)
-write.csv(dr_mb_total_ci,             "./Data/final_data/dr_mb_total_ci.csv",                     row.names = FALSE)
 ## p. vivax
 write.csv(boot_matrix_mb_primary_v,   "./Data/final_data/boot_matrix_mb_primary_vivax.csv",       row.names = FALSE)
 write.csv(dr_mb_primary_ci_v,         "./Data/final_data/dr_mb_primary_ci_vivax.csv",             row.names = FALSE)
 write.csv(boot_matrix_mb_secondary_v, "./Data/final_data/boot_matrix_mb_secondary_vivax.csv",     row.names = FALSE)
 write.csv(dr_mb_secondary_ci_v,       "./Data/final_data/dr_mb_secondary_ci_vivax.csv",           row.names = FALSE)
-write.csv(boot_matrix_mb_total_v,     "./Data/final_data/boot_matrix_mb_total_vivax.csv",         row.names = FALSE)
-write.csv(dr_mb_total_ci_v,           "./Data/final_data/dr_mb_total_ci_vivax.csv",               row.names = FALSE)
 ## p. falciparum
 write.csv(boot_matrix_mb_primary_f,   "./Data/final_data/boot_matrix_mb_primary_falciparum.csv",  row.names = FALSE)
 write.csv(dr_mb_primary_ci_f,         "./Data/final_data/dr_mb_primary_ci_falciparum.csv",        row.names = FALSE)
 write.csv(boot_matrix_mb_secondary_f, "./Data/final_data/boot_matrix_mb_secondary_falciparum.csv",row.names = FALSE)
 write.csv(dr_mb_secondary_ci_f,       "./Data/final_data/dr_mb_secondary_ci_falciparum.csv",      row.names = FALSE)
-write.csv(boot_matrix_mb_total_f,     "./Data/final_data/boot_matrix_mb_total_falciparum.csv",    row.names = FALSE)
-write.csv(dr_mb_total_ci_f,           "./Data/final_data/dr_mb_total_ci_falciparum.csv",          row.names = FALSE)
 ```
 
 ```{r}
