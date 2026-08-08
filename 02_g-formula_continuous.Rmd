@@ -85,7 +85,6 @@ f_y_mb_secondary <- malaria_cases ~ 1 +
 
 ```{r}
 # grillas
-# MapBiomas
 a_grid_mb_primary <- seq(
   quantile(malaria_data$log_mapbiomas_def_primary_km2_lag, 0.05, na.rm = TRUE),
   quantile(malaria_data$log_mapbiomas_def_primary_km2_lag, 0.95, na.rm = TRUE),
@@ -95,6 +94,30 @@ a_grid_mb_primary <- seq(
 a_grid_mb_secondary <- seq(
   quantile(malaria_data$log_mapbiomas_def_secondary_km2_lag, 0.05, na.rm = TRUE),
   quantile(malaria_data$log_mapbiomas_def_secondary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
+
+a_grid_mb_primary_v <- seq(
+  quantile(malaria_data_v$log_mapbiomas_def_primary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data_v$log_mapbiomas_def_primary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
+
+a_grid_mb_secondary_v <- seq(
+  quantile(malaria_data_v$log_mapbiomas_def_secondary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data_v$log_mapbiomas_def_secondary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
+
+a_grid_mb_primary_f <- seq(
+  quantile(malaria_data_f$log_mapbiomas_def_primary_km2_lag, 0.24, na.rm = TRUE),
+  quantile(malaria_data_f$log_mapbiomas_def_primary_km2_lag, 0.95, na.rm = TRUE),
+  length.out = 50
+)
+
+a_grid_mb_secondary_f <- seq(
+  quantile(malaria_data_f$log_mapbiomas_def_secondary_km2_lag, 0.05, na.rm = TRUE),
+  quantile(malaria_data_f$log_mapbiomas_def_secondary_km2_lag, 0.95, na.rm = TRUE),
   length.out = 50
 )
 
@@ -298,7 +321,7 @@ set.seed(123)
 dr_mb_primary_v <- run_dose_response(
   mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_primary_v,
   outcome_models_by_year = outcome_models_mb_primary_v,
-  a_grid = a_grid_mb_primary, year_seq = year_seq, t0 = t0,
+  a_grid = a_grid_mb_primary_v, year_seq = year_seq, t0 = t0,
   exposure_var  = "log_mapbiomas_def_primary_km2_lag",
   spillover_var = "log_mean_neighbors_deforest_primary"
 ) %>% mutate(deforest_km2 = exp(a_grid))
@@ -316,7 +339,7 @@ set.seed(123)
 dr_mb_secondary_v <- run_dose_response(
   mc_data = mc_data_v, conf_models_by_year = conf_models_by_year_secondary_v,
   outcome_models_by_year = outcome_models_mb_secondary_v,
-  a_grid = a_grid_mb_secondary, year_seq = year_seq, t0 = t0,
+  a_grid = a_grid_mb_secondary_v, year_seq = year_seq, t0 = t0,
   exposure_var  = "log_mapbiomas_def_secondary_km2_lag",
   spillover_var = "log_mean_neighbors_deforest_secondary"
 ) %>% mutate(deforest_km2 = exp(a_grid))
@@ -335,7 +358,7 @@ ggplot(dr_mb_secondary_v, aes(x = deforest_km2, y = mean_cases)) +
 # bootstrap_mb_primary_vivax
 set.seed(123)
 boot_list_mb_primary_v <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_primary,
+  one_boot_iter(b, a_grid_mb_primary_v,
                 list_conf_formulas_primary, f_y_mb_primary,
                 year_seq, t0, district_ids_v, n_mc, malaria_data_v,
                 exposure_var  = "log_mapbiomas_def_primary_km2_lag",
@@ -353,7 +376,7 @@ dr_mb_primary_ci_v <- dr_mb_primary_v %>%
 # bootstrap_mb_secondary_vivax
 set.seed(123)
 boot_list_mb_secondary_v <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_secondary,
+  one_boot_iter(b, a_grid_mb_secondary_v,
                 list_conf_formulas_secondary, f_y_mb_secondary,
                 year_seq, t0, district_ids_v, n_mc, malaria_data_v,
                 exposure_var  = "log_mapbiomas_def_secondary_km2_lag",
@@ -429,7 +452,7 @@ set.seed(123)
 dr_mb_primary_f <- run_dose_response(
   mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_primary_f,
   outcome_models_by_year = outcome_models_mb_primary_f,
-  a_grid = a_grid_mb_primary, year_seq = year_seq, t0 = t0,
+  a_grid = a_grid_mb_primary_f, year_seq = year_seq, t0 = t0,
   exposure_var  = "log_mapbiomas_def_primary_km2_lag",
   spillover_var = "log_mean_neighbors_deforest_primary"
 ) %>% mutate(deforest_km2 = exp(a_grid))
@@ -445,7 +468,7 @@ set.seed(123)
 dr_mb_secondary_f <- run_dose_response(
   mc_data = mc_data_f, conf_models_by_year = conf_models_by_year_secondary_f,
   outcome_models_by_year = outcome_models_mb_secondary_f,
-  a_grid = a_grid_mb_secondary, year_seq = year_seq, t0 = t0,
+  a_grid = a_grid_mb_secondary_f, year_seq = year_seq, t0 = t0,
   exposure_var  = "log_mapbiomas_def_secondary_km2_lag",
   spillover_var = "log_mean_neighbors_deforest_secondary"
 ) %>% mutate(deforest_km2 = exp(a_grid))
@@ -458,7 +481,7 @@ dr_mb_secondary_f <- run_dose_response(
 # bootstrap_mb_primary_falciparum
 set.seed(123)
 boot_list_mb_primary_f <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_primary,
+  one_boot_iter(b, a_grid_mb_primary_f,
                 list_conf_formulas_primary, f_y_mb_primary,
                 year_seq, t0, district_ids_f, n_mc, malaria_data_f,
                 exposure_var  = "log_mapbiomas_def_primary_km2_lag",
@@ -476,7 +499,7 @@ dr_mb_primary_ci_f <- dr_mb_primary_f %>%
 # bootstrap_mb_secondary_falciparum
 set.seed(123)
 boot_list_mb_secondary_f <- mclapply(seq_len(B), function(b)
-  one_boot_iter(b, a_grid_mb_secondary,
+  one_boot_iter(b, a_grid_mb_secondary_f,
                 list_conf_formulas_secondary, f_y_mb_secondary,
                 year_seq, t0, district_ids_f, n_mc, malaria_data_f,
                 exposure_var  = "log_mapbiomas_def_secondary_km2_lag",

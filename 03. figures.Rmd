@@ -855,7 +855,7 @@ prim_falciparum <-
   scale_fill_manual(values  = c("P. falciparum" = "#4f5b95"),
                     labels  = expression(bolditalic("P. falciparum"))) +
   scale_x_continuous(breaks = seq(0, 1500, by = 250),
-                     limits = c(0, 1500),
+                     limits = c(200, 1500),
                      expand = expansion(mult = c(0.01, 0.03))) +
   labs(x = "Lagged-Deforestation (Primary)", y = "Predicted malaria cases (mean)",
        color = "P. falciparum", fill = "P. falciparum") +
@@ -901,7 +901,7 @@ deriv_prim_falciparum <-
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), fill = "#4f5b95", alpha = 0.2) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
   scale_x_continuous(breaks = seq(0, 1500, by = 250),
-                     limits = c(0, 1500),
+                     limits = c(200, 1500),
                      expand = expansion(mult = c(0.01, 0.03))) +
   #scale_y_continuous(limits = c(-5, 1.5), breaks = seq(-5, 1.5, by = 1)) +
   labs(y = "d(cases)/ d(ha)", x = "Lagged-Deforestation (Primary)") +
@@ -943,7 +943,7 @@ elasticity_prim_falciparum <-
   geom_line(color = "#4f5b95") +
   geom_ribbon(aes(ymin = (1.10^lower_ci - 1) * 100, ymax = (1.10^upper_ci - 1) * 100), fill = "#4f5b95", alpha = .2) +
   scale_x_continuous(breaks = seq(0, 1500, by = 250),
-                     limits = c(0, 1500),
+                     limits = c(200, 1500),
                      expand = expansion(mult = c(0.01, 0.03))) +
   labs(y = "Elasticity (10%)", x = "Lagged-Deforestation (Primary)") +
   theme_classic(base_size = 15, base_family = "sans") +
@@ -977,10 +977,10 @@ rr_prim_falciparum <-
   geom_line(aes(x = def_ha, y = RR_mean), col = "#4f5b95", linewidth = 0.9) +
   geom_ribbon(aes(x = def_ha, y = RR_mean, ymin = RR_lower, ymax = RR_upper), fill = "#4f5b95", alpha = .2) +
   geom_hline(yintercept = 1, linetype = "dashed") +
-  annotate("text", x = 200, y = 1.1, size = 5, label = "IRR = 1 (ref.)", fontface = "bold") +
+  annotate("text", x = 500, y = 1.05, size = 5, label = "IRR = 1 (ref.)", fontface = "bold") +
   labs(y = "Incidence Rate Ratio", x = "Lagged-Deforestation (Primary)") +
   scale_x_continuous(breaks = seq(0, 1500, by = 250),
-                     limits = c(0, 1500),
+                     limits = c(200, 1500),
                      expand = expansion(mult = c(0.01, 0.03))) +
   theme_classic(base_size = 15, base_family = "sans") +
   theme(
@@ -1498,7 +1498,6 @@ elasticity_second_falciparum <-
     axis.title  = element_text(color = "black"),
     plot.margin = margin(5, 5, 0, 0)
   )
-elasticity_second_falciparum
 ```
 
 ### RR
@@ -1534,7 +1533,6 @@ rr_second_falciparum <-
     axis.title  = element_text(color = "black"),
     plot.margin = margin(5, 5, 0, 0)
   )
-rr_second_falciparum
 ```
 
 ### E-values
@@ -1563,7 +1561,6 @@ ev_range_second_falciparum <-
     Evalue_ci_med = median(Evalue_ci, na.rm = TRUE),
     .groups = "drop"
   )
-ev_range_second_falciparum
 
 ```
 
@@ -1703,5 +1700,9 @@ plot_grid(
 )
 
 ggsave("./figures/figure5.png", dpi = 300, bg = "white", width = 24, height = 12)
+```
+
+```{r}
+
 ```
 
