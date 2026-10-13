@@ -387,93 +387,244 @@ malaria [outcome,pos="0.241,-0.082"]
 dag_v2_named <- dagitty(
   ' dag {
 bb="-0.5,-0.5,0.5,0.5"
-"deforestación 0" [exposure,pos="-0.185,-0.086"]
+"Deforestation 0" [exposure,pos="-0.185,-0.086"]
 "SPEI 0" [pos="-0.337,-0.113"]
 "SPEI 1" [pos="0.004,-0.138"]
-"educación primaria 0" [pos="-0.294,0.238"]
-"educación primaria 1" [pos="-0.006,0.230"]
-"acceso a salud" [pos="-0.101,0.346"]
+"education 0" [pos="-0.294,0.238"]
+"education 1" [pos="-0.006,0.230"]
+"healthcare access" [pos="-0.101,0.346"]
 "EVI 0" [pos="-0.333,-0.329"]
 "EVI 1" [pos="-0.007,-0.322"]
-"uso suelo antropogénico 0" [pos="-0.328,0.152"]
-"uso suelo antropogénico 1" [pos="0.000,0.142"]
-"migración 0" [pos="-0.349,-0.032"]
-"migración 1" [pos="0.009,-0.038"]
-"extracción petrolera" [pos="-0.208,-0.458"]
-"precipitación 0" [pos="-0.343,0.062"]
-"precipitación 1" [pos="0.011,0.051"]
-"áreas protegidas" [pos="-0.223,0.291"]
-"RTD 0" [pos="-0.344,-0.200"]
-"RTD 1" [pos="-0.001,-0.217"]
-"pobreza 0" [pos="-0.310,-0.397"]
-"pobreza 1" [pos="-0.009,-0.400"]
-malaria [outcome,pos="0.241,-0.082"]
-"deforestación 0" -> "SPEI 1"
-"deforestación 0" -> "EVI 1"
-"deforestación 0" -> "uso suelo antropogénico 1"
-"deforestación 0" -> "migración 1"
-"deforestación 0" -> "precipitación 1"
-"deforestación 0" -> "RTD 1"
-"deforestación 0" -> malaria [pos="-0.115,-0.085"]
-"SPEI 0" -> "deforestación 0"
+"anthrop. L-U 0" [pos="-0.328,0.152"]
+"anthrop. L-U 1" [pos="0.000,0.142"]
+"migration 0" [pos="-0.349,-0.032"]
+"migration 1" [pos="0.009,-0.038"]
+"oil extraction" [pos="-0.208,-0.458"]
+"precipitation 0" [pos="-0.343,0.062"]
+"precipitation 1" [pos="0.011,0.051"]
+"protected areas" [pos="-0.223,0.291"]
+"DTR 0" [pos="-0.344,-0.200"]
+"DTR 1" [pos="-0.001,-0.217"]
+"poverty 0" [pos="-0.310,-0.397"]
+"poverty 1" [pos="-0.009,-0.400"]
+"Malaria 1" [outcome,pos="0.241,-0.082"]
+"Deforestation 0" -> "SPEI 1"
+"Deforestation 0" -> "EVI 1"
+"Deforestation 0" -> "anthrop. L-U 1"
+"Deforestation 0" -> "migration 1"
+"Deforestation 0" -> "precipitation 1"
+"Deforestation 0" -> "DTR 1"
+"Deforestation 0" -> "Malaria 1" [pos="-0.115,-0.085"]
+"SPEI 0" -> "Deforestation 0"
 "SPEI 0" -> "SPEI 1"
-"SPEI 1" -> malaria
-"educación primaria 0" -> "deforestación 0"
-"educación primaria 0" -> "educación primaria 1"
-"educación primaria 0" -> "acceso a salud" [pos="-0.261,0.389"]
-"educación primaria 1" -> "acceso a salud"
-"educación primaria 1" -> malaria
-"acceso a salud" -> malaria [pos="0.117,0.367"]
-"EVI 0" -> "deforestación 0"
+"SPEI 1" -> "Malaria 1"
+"education 0" -> "Deforestation 0"
+"education 0" -> "education 1"
+"education 0" -> "healthcare access" [pos="-0.261,0.389"]
+"education 1" -> "healthcare access"
+"education 1" -> "Malaria 1"
+"healthcare access" -> "Malaria 1" [pos="0.117,0.367"]
+"EVI 0" -> "Deforestation 0"
 "EVI 0" -> "EVI 1"
-"EVI 0" -> "uso suelo antropogénico 1" [pos="-0.260,0.008"]
-"EVI 0" -> "migración 1"
-"EVI 1" -> malaria
-"uso suelo antropogénico 0" -> "deforestación 0"
-"uso suelo antropogénico 0" -> "EVI 1" [pos="-0.100,-0.056"]
-"uso suelo antropogénico 0" -> "uso suelo antropogénico 1"
-"uso suelo antropogénico 0" -> "migración 1"
-"uso suelo antropogénico 1" -> malaria
-"migración 0" -> "deforestación 0"
-"migración 0" -> "EVI 1" [pos="-0.199,-0.237"]
-"migración 0" -> "uso suelo antropogénico 1"
-"migración 0" -> "migración 1" [pos="-0.182,0.011"]
-"migración 1" -> malaria
-"extracción petrolera" -> "deforestación 0" [pos="-0.122,-0.295"]
-"extracción petrolera" -> malaria [pos="0.023,-0.498"]
-"precipitación 0" -> "deforestación 0"
-"precipitación 0" -> "SPEI 1" [pos="-0.067,0.029"]
-"precipitación 0" -> "precipitación 1"
-"precipitación 1" -> malaria
-"áreas protegidas" -> "deforestación 0"
-"áreas protegidas" -> "EVI 0"
-"áreas protegidas" -> "EVI 1"
-"áreas protegidas" -> "uso suelo antropogénico 0"
-"áreas protegidas" -> "uso suelo antropogénico 1"
-"áreas protegidas" -> "migración 1"
-"áreas protegidas" -> "extracción petrolera" [pos="-0.295,-0.262"]
-"áreas protegidas" -> malaria [pos="0.052,0.384"]
-"RTD 0" -> "deforestación 0"
-"RTD 0" -> "SPEI 1" [pos="-0.139,-0.199"]
-"RTD 0" -> "RTD 1"
-"RTD 1" -> malaria
-"pobreza 0" -> "deforestación 0"
-"pobreza 0" -> "acceso a salud" [pos="-0.198,0.183"]
-"pobreza 0" -> "EVI 1"
-"pobreza 0" -> "uso suelo antropogénico 1"
-"pobreza 0" -> "migración 1"
-"pobreza 0" -> "pobreza 1"
-"pobreza 1" -> "acceso a salud" [pos="-0.150,0.051"]
-"pobreza 1" -> malaria
+"EVI 0" -> "anthrop. L-U 1" [pos="-0.260,0.008"]
+"EVI 0" -> "migration 1"
+"EVI 1" -> "Malaria 1"
+"anthrop. L-U 0" -> "Deforestation 0"
+"anthrop. L-U 0" -> "EVI 1" [pos="-0.100,-0.056"]
+"anthrop. L-U 0" -> "anthrop. L-U 1"
+"anthrop. L-U 0" -> "migration 1"
+"anthrop. L-U 1" -> "Malaria 1"
+"migration 0" -> "Deforestation 0"
+"migration 0" -> "EVI 1" [pos="-0.199,-0.237"]
+"migration 0" -> "anthrop. L-U 1"
+"migration 0" -> "migration 1" [pos="-0.182,0.011"]
+"migration 1" -> "Malaria 1"
+"oil extraction" -> "Deforestation 0" [pos="-0.122,-0.295"]
+"oil extraction" -> "Malaria 1" [pos="0.094,-0.501"]
+"precipitation 0" -> "Deforestation 0"
+"precipitation 0" -> "SPEI 1" [pos="-0.067,0.029"]
+"precipitation 0" -> "precipitation 1"
+"precipitation 1" -> "Malaria 1"
+"protected areas" -> "Deforestation 0"
+"protected areas" -> "EVI 0"
+"protected areas" -> "EVI 1"
+"protected areas" -> "anthrop. L-U 0"
+"protected areas" -> "anthrop. L-U 1"
+"protected areas" -> "migration 1"
+"protected areas" -> "oil extraction" [pos="-0.295,-0.262"]
+"protected areas" -> "Malaria 1" [pos="0.052,0.384"]
+"DTR 0" -> "Deforestation 0"
+"DTR 0" -> "SPEI 1" [pos="-0.139,-0.199"]
+"DTR 0" -> "DTR 1"
+"DTR 1" -> "Malaria 1"
+"poverty 0" -> "Deforestation 0"
+"poverty 0" -> "healthcare access" [pos="-0.198,0.183"]
+"poverty 0" -> "EVI 1"
+"poverty 0" -> "anthrop. L-U 1"
+"poverty 0" -> "migration 1"
+"poverty 0" -> "poverty 1"
+"poverty 1" -> "healthcare access" [pos="-0.150,0.051"]
+"poverty 1" -> "Malaria 1"
 }
 '
 )
 ```
 
+```{r}
+# dag
+
+library(dagitty)
+library(tidyverse)
+
+dag_intro <-
+  dagitty::dagitty(
+    '
+    dag {
+bb="-0.5,-0.5,0.5,0.5"
+"Deforestation t=0" [exposure,pos="-0.111,-0.032"]
+"L t=0" [pos="-0.229,-0.032"]
+"L t=1" [pos="0.010,-0.032"]
+"Malaria t=1" [outcome,pos="0.179,-0.032"]
+"Z t=0" [pos="-0.029,-0.02"]
+"Z t=1" [pos="0.098,-0.02"]
+C [pos="0.091,-0.042"]
+"Deforestation t=0" -> "L t=1"
+"L t=0" -> "Deforestation t=0"
+"L t=0" -> "L t=1" [pos="-0.110,-0.045"]
+"L t=1" -> "Malaria t=1"
+"Z t=0" -> "Deforestation t=0"
+"Z t=0" -> "Z t=1" 
+"Z t=1" -> "Malaria t=1"
+C -> "L t=1"
+C -> "Malaria t=1"
+}
+
+'
+  )
+
+plot(dag)
+
+library(dagitty)
+library(tidyverse)
+
+
+nodes <- dag_intro %>%
+  coordinates() %>%
+  imap(~ enframe(.x, name = "name", value = .y)) %>%
+  reduce(left_join, by = "name") %>%
+  mutate(
+    has_t = str_detect(name, " t=\\d$"),
+    label = str_replace(name, "^(.*) t=(\\d)$", "\\1[t==\\2]"),
+    hw    = str_length(str_remove(name, " t=\\d$")) * 0.0035 + if_else(has_t, 0.006, 0) + 0.003,
+    hh    = 0.0012
+  )
+
+dag_intro %>%
+  dagitty::edges() %>%
+  as_tibble() %>%
+  transmute(across(c(v, w), as.character), id = row_number()) %>%
+  left_join(select(nodes, v = name, x0 = x, y0 = y, hw0 = hw, hh0 = hh), by = "v") %>%
+  left_join(select(nodes, w = name, x1 = x, y1 = y, hw1 = hw, hh1 = hh), by = "w") %>%
+  left_join(tribble(~v, ~w, ~cx, ~cy,
+                    "L t=0", "L t=1", -0.110, -0.045),
+            by = c("v", "w")) %>%
+  mutate(cx = coalesce(cx, (x0 + x1) / 2),
+         cy = coalesce(cy, (y0 + y1) / 2)) %>%
+  crossing(s = seq(0, 1, length.out = 300)) %>%
+  mutate(x = (1 - s)^2 * x0 + 2 * (1 - s) * s * cx + s^2 * x1,
+         y = (1 - s)^2 * y0 + 2 * (1 - s) * s * cy + s^2 * y1) %>%
+  filter(!(abs(x - x0) < hw0 & abs(y - y0) < hh0),
+         !(abs(x - x1) < hw1 & abs(y - y1) < hh1)) %>%
+  ggplot(aes(x, -y)) +
+  geom_path(aes(group = id), linewidth = 0.5, colour = "black",
+            arrow = arrow(length = unit(3, "mm"), type = "open")) +
+  geom_text(data = nodes, aes(label = label), parse = TRUE, size = 5) +
+  coord_cartesian(clip = "off") +
+  theme_void() +
+  theme(
+    plot.margin = margin(1,1,1,1, unit = "cm")
+  )
+
+```
+
+```{r}
+ggsave("./figures/figure1.png",dpi = 300, width = 8,height = 5)
+```
+
+```{r}
+dag_v2_named %>%
+  as.character() %>%
+  str_split("\n") %>%
+  unlist() %>%
+  str_trim() %>%
+  str_match('^("[^"]+"|\\w+) -> ("[^"]+"|\\w+)(?: \\[(?:[^\\]]*pos="([-0-9.]+),([-0-9.]+)")?[^\\]]*\\])?$') %>%
+  as_tibble(.name_repair = ~ c("all", "v", "w", "cx", "cy")) %>%
+  filter(!is.na(all)) %>%
+  transmute(across(c(v, w), ~ str_remove_all(.x, '"')),
+            cx = as.numeric(cx), cy = -as.numeric(cy),
+            id = row_number()) %>%
+  pivot_longer(c(v, w), names_to = "end", values_to = "name") %>%
+  left_join(
+    dagitty::coordinates(dag_v2_named) %>%
+      imap(~ enframe(.x, value = .y)) %>%
+      reduce(left_join, by = "name") %>%
+      mutate(
+        y     = -y,
+        t     = str_extract(name, "(?<= )[01]$"),
+        label = name %>%
+          str_remove(" [01]$") %>%
+          paste0("'", ., "'") %>%
+
+                    if_else(str_detect(name, "^(Deforestation|Malaria) "), paste0("bold(", ., ")"), .) %>%
+          paste0(if_else(is.na(t), "", paste0("[t==", t, "]"))),
+  
+        w_in = map_dbl(label, ~ grid::textGrob(parse(text = .x), gp = grid::gpar(fontsize = 3.5 * .pt)) %>%
+                         grid::grobWidth() %>% grid::convertWidth("in", valueOnly = TRUE)),
+        h_in = map_dbl(label, ~ grid::textGrob(parse(text = .x), gp = grid::gpar(fontsize = 3.5 * .pt)) %>%
+                         grid::grobHeight() %>% grid::convertHeight("in", valueOnly = TRUE))
+      ),
+    by = "name"
+  ) %>%
+  pivot_wider(id_cols = c(id, cx, cy), names_from = end,
+              values_from = c(name, x, y, label, w_in, h_in)) %>%
+  mutate(cx = coalesce(cx, (x_v + x_w) / 2),
+         cy = coalesce(cy, (y_v + y_w) / 2)) %>%
+  crossing(s = seq(0, 1, length.out = 500)) %>%
+  mutate(
+    x = (1 - s)^2 * x_v + 2 * (1 - s) * s * cx + s^2 * x_w,
+    y = (1 - s)^2 * y_v + 2 * (1 - s) * s * cy + s^2 * y_w,
+   
+    across(c(w_in_v, w_in_w), ~ .x / 2 * diff(range(x)) * 1.12 / (12 - 1.6) + 0.004, .names = "hw_{str_sub(.col, 6)}"),
+    across(c(h_in_v, h_in_w), ~ .x / 2 * diff(range(y)) * 1.08 / (9 - 0.3) + 0.008, .names = "hh_{str_sub(.col, 6)}"),
+    keep = !(abs(x - x_v) < hw_v & abs(y - y_v) < hh_v) & !(abs(x - x_w) < hw_w & abs(y - y_w) < hh_w)
+  ) %>%
+  ggplot(aes(x, y)) +
+  geom_blank() +
+  geom_path(data = ~ filter(.x, keep), aes(group = id),
+            linewidth = 0.5, colour = "black", linejoin = "mitre",
+            arrow = arrow(angle = 20, length = unit(2.5, "mm"), type = "open")) +
+  
+  geom_label(data = ~ bind_rows(distinct(.x, x = x_v, y = y_v, label = label_v),
+                                distinct(.x, x = x_w, y = y_w, label = label_w)) %>% distinct(),
+             aes(label = label), parse = TRUE, size = 3.5,
+             fill = "white", label.size = 0, label.padding = unit(0.08, "lines")) +
+  scale_x_continuous(expand = expansion(mult = 0.06)) +
+  scale_y_continuous(expand = expansion(mult = 0.04)) +
+  coord_cartesian(clip = "off") +
+  theme_void() +
+  
+  theme(plot.margin = margin(0.15, 0.8, 0.15, 0.8, "in"))
+
+```
+
+```{r}
+ggsave("./figures/figure2.png", width = fig_w, height = fig_h, dpi = 300, bg = "white")
+```
+
 # 5. Guardar datos
 
 ```{r guardar}
-# sf objects: drop geometry antes de escribir CSV
+
 write.csv(sf::st_drop_geometry(malaria_data),   "./Data/final_data/malaria_data.csv",   row.names = FALSE)
 write.csv(sf::st_drop_geometry(malaria_data_v), "./Data/final_data/malaria_data_v.csv", row.names = FALSE)
 write.csv(sf::st_drop_geometry(malaria_data_f), "./Data/final_data/malaria_data_f.csv", row.names = FALSE)

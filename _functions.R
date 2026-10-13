@@ -435,3 +435,38 @@ get_legend2 <- function(plot, legend = NULL) {
   if (length(nonz)) return(gt$grobs[[idx[nonz[1]]]])
   return(NULL)
 }
+
+
+# coefs_conf FUNCTION ----
+
+coefs_conf <- function(conf_models_by_year) {
+  imap_dfr(conf_models_by_year, function(mods, yr) {
+    map_dfr(mods, function(m) {
+      cs <- coef(summary(m))
+      tibble(
+        year     = as.integer(yr),
+        mediator = all.vars(formula(m))[1],
+        term     = rownames(cs),
+        estimate = cs[, "Estimate"],
+        se       = cs[, "Std. Error"],
+        p        = cs[, "Pr(>|t|)"]
+      )
+    })
+  })
+}
+
+
+# coefs_outcome FUNCTION ----
+
+coefs_outcome <- function(outcome_models_by_year) {
+  imap_dfr(outcome_models_by_year, function(m, yr) {
+    cs <- summary(m)$coefficients$cond
+    tibble(
+      year     = as.integer(yr),
+      term     = rownames(cs),
+      estimate = cs[, "Estimate"],
+      se       = cs[, "Std. Error"],
+      p        = cs[, "Pr(>|z|)"]
+    )
+  })
+}
