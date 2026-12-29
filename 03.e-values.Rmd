@@ -1,0 +1,52 @@
+---
+title: "E-values"
+output: html_document
+date: "2026-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(EValue)
+```
+
+```{r}
+rr_res<- read.csv("./Data/final_data/shift_rr.csv") %>%
+  mutate(period = factor(period, levels = c("2011–2020", "2011–2016", "2017–2020")),
+    species = factor(species, levels = c("total", "vivax", "falciparum")))
+```
+
+# E-values
+
+```{r}
+ev_res<- rr_res %>%
+  mutate(ev = pmap(list(RR, RR_lower, RR_upper), function(est, lo, hi) evalues.RR(est = est, lo = lo, hi = hi)),
+    E_value = map_dbl(ev, ~ .x[2, "point"]),
+    E_value_ci = map_dbl(ev, ~ coalesce(.x[2, "lower"], .x[2, "upper"]))) %>%
+  dplyr::select(species, type, spec, period, mult, RR, RR_lower, RR_upper, E_value, E_value_ci)
+```
+
+```{r}
+ev_res %>%
+  mutate(across(c(RR, RR_lower, RR_upper, E_value, E_value_ci), ~ round(.x, 2))) %>%
+  arrange(species, type, spec, period, mult) %>%
+  as_tibble() %>% 
+  filter(
+    mult %in% c(1.5,2.5) & species == "total" & type == "secondary"
+  )
+```
+
+```{r}
+ev_res %>%
+  ggplot(aes(x = as.factor(mult), y = E_value, col = species)) +
+  geom_point(position = position_dodge(width = .5)) +
+  geom_point(aes(y = E_value_ci), shape = 1, position = position_dodge(width = .5)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  facet_grid(type + spec ~ period) +
+  labs(x = "k", y = "E-value", col = NULL) +
+  theme_bw() +
+  theme(legend.position = "bottom")
+```

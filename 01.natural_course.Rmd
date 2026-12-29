@@ -16,57 +16,49 @@ source("./_functions.R")
 ```
 
 ```{r}
-malaria_data <- read.csv("./Data/final_data/malaria_data.csv")
+malaria_data<- read.csv("./Data/final_data/malaria_data.csv")
 
-year_seq <- sort(unique(malaria_data$year))
-t0       <- min(year_seq)
+year_seq<- sort(unique(malaria_data$year))
+t0<- min(year_seq)
 ```
 
-Monte Carlo como en la D-R (`02_g-formula_continuous.Rmd`): `n_mc` distritos remuestreados con reemplazo. Las predicciones se promedian por distrito-año antes de comparar con lo observado.
-
 ```{r}
-n_mc <- 5000
-district_ids <- unique(malaria_data$iddist)
+n_mc<- 5000
+district_ids<- unique(malaria_data$iddist)
 set.seed(123)
-sampled_ids  <- sample(district_ids, size = n_mc, replace = TRUE)
-mc_data <- bind_rows(lapply(seq_along(sampled_ids), function(j) {
+sampled_ids<- sample(district_ids, size = n_mc, replace = TRUE)
+mc_data<- bind_rows(lapply(seq_along(sampled_ids), function(j) {
   malaria_data %>% filter(iddist == sampled_ids[j]) %>% mutate(mc_id = j)
 }))
 
-mc_map <- mc_data %>% distinct(mc_id, iddist)
+mc_map<- mc_data %>% distinct(mc_id, iddist)
 
-med_vars <- c("evi_dist", "trange", "spei_24_dist", "prep_dist", "cambio_antropico_notala", "prop_migration")
+med_vars<- c("evi_dist", "trange", "spei_24_dist", "prep_dist", "cambio_antropico_notala", "prop_migration")
 
-# NC del outcome sobre mc_data, promediado por distrito-año
-nc_mc <- function(conf_models, outcome_models) {
+nc_mc<- function(conf_models, outcome_models) {
   run_natural_course(mc_data, conf_models, outcome_models, year_seq, t0, id_col = "mc_id") %>%
     left_join(mc_map, by = c("id" = "mc_id")) %>%
     group_by(id = iddist, year) %>%
     summarise(pred_y = mean(pred_y), .groups = "drop")
 }
 
-# NC de mediadores: promedio de los sorteos por distrito-año (los observados son constantes dentro de cada distrito-año)
-agg_mc <- function(sim_list) {
+agg_mc<- function(sim_list) {
   map(sim_list, ~ .x %>%
         group_by(iddist, year) %>%
         summarise(across(c(all_of(med_vars), ends_with("_sim_nat")), mean), .groups = "drop"))
 }
 
-# Terciles de la exposición observada (cortes con todos los años juntos)
-nc_tercile_y <- function(nc, expo_var) {
+nc_tercile_y<- function(nc, expo_var) {
   nc %>%
     left_join(malaria_data %>%
                 filter(year > t0) %>%
                 dplyr::select(id = iddist, year, malaria_cases, expo = all_of(expo_var)) %>%
                 mutate(tercile = ntile(expo, 3)),
               by = c("id", "year")) %>%
-    filter(!is.na(tercile)) %>%
-    group_by(tercile, year) %>%
-    summarise(mean_predicted = mean(pred_y),
-              mean_observed  = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+    filter(!is.na(tercile))
 }
 
-nc_tercile_med <- function(sim_list, expo_var) {
+nc_tercile_med<- function(sim_list, expo_var) {
   bind_rows(sim_list) %>%
     left_join(malaria_data %>%
                 dplyr::select(iddist, year, expo = all_of(expo_var)) %>%
@@ -76,214 +68,91 @@ nc_tercile_med <- function(sim_list, expo_var) {
     group_by(tercile, year) %>%
     summarise(across(c(all_of(med_vars), ends_with("_sim_nat")), ~ mean(.x, na.rm = TRUE)), .groups = "drop") %>%
     pivot_longer(-c(tercile, year), names_to = "var", values_to = "value") %>%
-    mutate(name     = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
+    mutate(name = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
            mediator = str_remove(var, "_sim_nat$"))
 }
-
-# ratio = media predicha / media observada en el tercil; cor_year = serie anual predicha vs observada
-tercile_table_y <- function(df) {
-  df %>%
-    group_by(tercile) %>%
-    summarise(mean_observed  = round(mean(mean_observed), 1),
-              mean_predicted = round(mean(mean_predicted), 1),
-              ratio          = round(mean_predicted / mean_observed, 3),
-              cor_year       = round(cor(mean_predicted, mean_observed), 3), .groups = "drop")
-}
-
-plot_tercile_y <- function(df, title = NULL) {
-  df %>%
-    pivot_longer(c(mean_predicted, mean_observed), names_to = "name", values_to = "value") %>%
-    ggplot(aes(x = year, y = value, color = name, group = name)) +
-    geom_line(linewidth = 0.9) +
-    geom_point(size = 0.8) +
-    facet_wrap(~ tercile, nrow = 1, labeller = label_both) +
-    scale_x_continuous(breaks = seq(2011, 2020, by = 2)) +
-    scale_color_manual(
-      values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
-      labels = c("mean_predicted" = "Mean predicted", "mean_observed" = "Mean observed")
-    ) +
-    labs(x = "Year", y = "Malaria cases", color = NULL, title = title) +
-    theme_classic() +
-    theme(
-      axis.text       = element_text(color = "black", size = 8),
-      strip.text      = element_text(size = 9),
-      legend.position = "bottom"
-    )
-}
-
-plot_tercile_med <- function(df, title = NULL) {
-  df %>%
-    ggplot(aes(x = year, y = value, color = name, group = name)) +
-    geom_line(linewidth = 0.8) +
-    geom_point(size = 0.8) +
-    facet_grid(mediator ~ tercile, scales = "free_y", labeller = labeller(tercile = label_both)) +
-    scale_x_continuous(breaks = seq(2010, 2020, by = 2)) +
-    scale_color_manual(
-      values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
-      labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")
-    ) +
-    labs(x = "Year", y = "Mean", color = NULL, title = title) +
-    theme_classic() +
-    theme(
-      axis.text       = element_text(color = "black", size = 7),
-      strip.text      = element_text(size = 8),
-      legend.position = "bottom"
-    )
-}
 ```
 
----
+# 1. Natural course
 
-# 2. MapBiomas — Deforestación primaria 
+## Modelos
 
 ```{r}
-f_evi_primary       <- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total +
+f_evi_primary<- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total +
                          cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-f_anthropic_primary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+f_anthropic_primary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
                          protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
-f_temp_primary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
-f_dr_primary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
-f_prep_primary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
-f_migration_primary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total +
+f_temp_primary<- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_primary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_prep_primary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_primary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total +
                          cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 
-list_conf_primary <- list(f_evi_primary, f_temp_primary, f_dr_primary,
+list_conf_primary<- list(f_evi_primary, f_temp_primary, f_dr_primary,
                           f_prep_primary, f_anthropic_primary, f_migration_primary)
 
-f_y_primary <- malaria_cases ~ 1 +
+f_y_primary<- malaria_cases ~ 1 +
   offset(log(pop_worldp)) +
-  log_mapbiomas_def_primary_km2_lag + log_mean_neighbors_deforest_primary +
+  log_mapbiomas_def_primary_km2_lag + log_ring2_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag +
   trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
   edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
   prop_migration_lag + cambio_antropico_notala_lag
 ```
 
 ```{r}
-conf_primary <- list()
+conf_primary<- list()
 for (i in year_seq) {
-  data_i <- malaria_data %>% filter(year == i)
-  conf_primary[[as.character(i)]] <- lapply(list_conf_primary, function(f) glm(f, data = data_i))
+  data_i<- malaria_data %>% filter(year == i)
+  conf_primary[[as.character(i)]]<- lapply(list_conf_primary, function(f) glm(f, data = data_i))
 }
 
-outcome_primary <- list()
+outcome_primary<- list()
 for (i in year_seq[year_seq > t0]) {
-  outcome_primary[[as.character(i)]] <- glmmTMB(f_y_primary, data = malaria_data %>% filter(year == i), family = nbinom1())
+  outcome_primary[[as.character(i)]]<- glmmTMB(f_y_primary, data = malaria_data %>% filter(year == i), family = nbinom1())
 }
 ```
 
 ```{r}
-set.seed(123)
-nc_primary <- nc_mc(conf_primary, outcome_primary)
-nc_primary_sum <- nc_primary %>%
-  group_by(year) %>%
-  summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
-  left_join(
-    malaria_data %>%
-      filter(year > t0) %>%
-      group_by(year) %>%
-      summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop"),
-    by = "year"
-  )
-```
-
-## Métricas
-
-```{r}
-nc_primary_sum %>%
-  summarise(
-    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 3),
-    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1),
-    mean_obs = round(mean(mean_observed, na.rm = TRUE), 1),
-    rrmse = (rmse/mean_obs)*100
-  )
-```
-
-## Gráficos
-
-```{r}
-nc_1<-
-  nc_primary_sum %>%
-  pivot_longer(cols = c(mean_predicted, mean_observed),
-               names_to = "name", values_to = "value") %>%
-  ggplot(aes(x = year, y = value, color = name, group = name)) +
-  geom_line(linewidth = 1.2) +
-  scale_x_continuous(breaks = seq(2010, 2020, by = 1)) +
-  scale_color_manual(
-    values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
-    labels = c("mean_predicted" = "Mean predicted", "mean_observed" = "Mean observed")
-  ) +
-  labs(x = "Year", y = "Malaria cases", color = NULL) +
-  theme_classic() +
-  theme(
-    axis.line         = element_line(color = "black", linewidth = 0.45),
-    axis.ticks        = element_line(color = "black", linewidth = 0.35),
-    axis.text         = element_text(color = "black", size = 10),
-    axis.title        = element_text(color = "black", size = 11),
-    axis.title.x      = element_text(margin = margin(t = 8)),
-    axis.title.y      = element_text(margin = margin(r = 8)),
-    legend.position   = "bottom",
-    legend.text       = element_text(size = 10),
-    legend.key.width  = unit(1.5, "cm"),
-    legend.key.height = unit(0.4, "cm"),
-    legend.background = element_blank(),
-    plot.margin       = margin(10, 15, 8, 10)
-  )
-```
-
-## Terciles de exposición
-
-```{r}
-nc_primary_ter <- nc_tercile_y(nc_primary, "log_mapbiomas_def_primary_km2_lag")
-tercile_table_y(nc_primary_ter)
-```
-
-```{r, fig.width = 10, fig.height = 4}
-plot_tercile_y(nc_primary_ter)
-```
-
----
-
-# 3. MapBiomas — Deforestación secundaria 
-
-```{r}
-f_evi_secondary       <- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total +
+f_evi_secondary<- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total +
                            cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-f_anthropic_secondary <- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
+f_anthropic_secondary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag +
                            protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
-f_temp_secondary      <- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
-f_dr_secondary        <- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
-f_prep_secondary      <- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
-f_migration_secondary <- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total +
+f_temp_secondary<- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_secondary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_prep_secondary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_secondary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total +
                            cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 
-list_conf_secondary <- list(f_evi_secondary, f_temp_secondary, f_dr_secondary,
+list_conf_secondary<- list(f_evi_secondary, f_temp_secondary, f_dr_secondary,
                             f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
 
-f_y_secondary <- malaria_cases ~ 1 +
+f_y_secondary<- malaria_cases ~ 1 +
   offset(log(pop_worldp)) +
-  log_mapbiomas_def_secondary_km2_lag + log_mean_neighbors_deforest_secondary +
+  log_mapbiomas_def_secondary_km2_lag + log_ring2_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag +
   trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
   edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
   prop_migration_lag + cambio_antropico_notala_lag
 ```
 
 ```{r}
-conf_secondary <- list()
+conf_secondary<- list()
 for (i in year_seq) {
-  data_i <- malaria_data %>% filter(year == i)
-  conf_secondary[[as.character(i)]] <- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
+  data_i<- malaria_data %>% filter(year == i)
+  conf_secondary[[as.character(i)]]<- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
 }
 
-outcome_secondary <- list()
+outcome_secondary<- list()
 for (i in year_seq[year_seq > t0]) {
-  outcome_secondary[[as.character(i)]] <- glmmTMB(f_y_secondary, data = malaria_data %>% filter(year == i), family = nbinom1())
+  outcome_secondary[[as.character(i)]]<- glmmTMB(f_y_secondary, data = malaria_data %>% filter(year == i), family = nbinom1())
 }
 ```
 
+## NC
+
 ```{r}
 set.seed(123)
-nc_secondary <- nc_mc(conf_secondary, outcome_secondary)
-nc_secondary_sum <- nc_secondary %>%
+nc_primary<- nc_mc(conf_primary, outcome_primary)
+nc_primary_sum<- nc_primary %>%
   group_by(year) %>%
   summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
   left_join(
@@ -295,132 +164,214 @@ nc_secondary_sum <- nc_secondary %>%
   )
 ```
 
-## Métricas
-
 ```{r}
-nc_secondary_sum %>%
-  #group_by(year) %>% 
-  summarise(
-    cor  = round(cor(mean_predicted, mean_observed, use = "complete.obs"), 3),
-    rmse = round(sqrt(mean((mean_predicted - mean_observed)^2, na.rm = TRUE)), 1),
-    mean_obs = round(mean(mean_observed, na.rm = TRUE), 1),
-    rrmse = (rmse/mean_obs)*100
+set.seed(123)
+nc_secondary<- nc_mc(conf_secondary, outcome_secondary)
+nc_secondary_sum<- nc_secondary %>%
+  group_by(year) %>%
+  summarise(mean_predicted = mean(pred_y, na.rm = TRUE), .groups = "drop") %>%
+  left_join(
+    malaria_data %>%
+      filter(year > t0) %>%
+      group_by(year) %>%
+      summarise(mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop"),
+    by = "year"
   )
 ```
 
-## Gráficos
+```{r}
+nc_all<- bind_rows(
+  nc_primary %>% mutate(type = "primary"),
+  nc_secondary %>% mutate(type = "secondary")
+) %>%
+  left_join(malaria_data %>% dplyr::select(id = iddist, year, malaria_cases), by = c("id", "year"))
+
+nc_all_year<- nc_all %>%
+  group_by(type, year) %>%
+  summarise(mean_predicted = mean(pred_y),
+            mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop")
+```
+
+### Métricas (región)
 
 ```{r}
-nc_2<-
-  nc_secondary_sum %>%
-  pivot_longer(cols = c(mean_predicted, mean_observed),
-               names_to = "name", values_to = "value") %>%
+nc_all_year %>%
+  group_by(type) %>%
+  summarise(cor = round(cor(mean_predicted, mean_observed), 3),
+            bias = round(mean(mean_predicted - mean_observed), 1),
+            rmse = round(sqrt(mean((mean_predicted - mean_observed)^2)), 1),
+            rrmse = round(100 * rmse / mean(mean_observed), 1), .groups = "drop")
+```
+
+### Métricas (distrito-año)
+
+```{r}
+nc_all %>%
+  filter(!is.na(malaria_cases)) %>%
+  group_by(type, year) %>%
+  summarise(cor_year = cor(pred_y, malaria_cases), .groups = "drop") %>%
+  group_by(type) %>%
+  summarise(within_year = round(median(cor_year), 2),
+            within_q1 = round(quantile(cor_year, 0.25), 2),
+            within_q3 = round(quantile(cor_year, 0.75), 2), .groups = "drop") %>%
+  left_join(nc_all %>%
+              filter(!is.na(malaria_cases)) %>%
+              group_by(type) %>%
+              summarise(pooled = round(cor(pred_y, malaria_cases), 2),
+                        rrmse = round(100 * sqrt(mean((pred_y - malaria_cases)^2)) / mean(malaria_cases), 1), .groups = "drop"),
+            by = "type")
+```
+
+### Gráfico
+
+```{r}
+nc_all_year %>%
+  pivot_longer(c(mean_predicted, mean_observed), names_to = "name", values_to = "value") %>%
   ggplot(aes(x = year, y = value, color = name, group = name)) +
-  geom_line(linewidth = 1.2) +
-  scale_x_continuous(breaks = seq(2010, 2020, by = 1)) +
-  scale_color_manual(
-    values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
-    labels = c("mean_predicted" = "Mean predicted", "mean_observed" = "Mean observed")
-  ) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 0.9) +
+  facet_wrap(~ type, scales = "free_y") +
+  scale_x_continuous(breaks = seq(2011, 2020, by = 1)) +
+  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+                     labels = c("mean_predicted" = "Mean predicted", "mean_observed" = "Mean observed")) +
   labs(x = "Year", y = "Malaria cases", color = NULL) +
   theme_classic() +
-  theme(
-    axis.line         = element_line(color = "black", linewidth = 0.45),
-    axis.ticks        = element_line(color = "black", linewidth = 0.35),
-    axis.text         = element_text(color = "black", size = 10),
-    axis.title        = element_text(color = "black", size = 11),
-    axis.title.x      = element_text(margin = margin(t = 8)),
-    axis.title.y      = element_text(margin = margin(r = 8)),
-    legend.position   = "bottom",
-    legend.text       = element_text(size = 10),
-    legend.key.width  = unit(1.5, "cm"),
-    legend.key.height = unit(0.4, "cm"),
-    legend.background = element_blank(),
-    plot.margin       = margin(10, 15, 8, 10)
-  )
+  theme(axis.text = element_text(color = "black", size = 8),
+        axis.text.x = element_text(angle = 90, vjust = 0.5),
+        legend.position = "bottom")
+
+nc_all_year %>%
+  mutate(dif = mean_predicted - mean_observed)
 ```
 
+### Terciles de exposición
+
 ```{r}
-library(cowplot)
-
-legend_nc <- get_legend2(nc_1)
-
-plot_grid(
-  plot_grid(
-  nc_1 + theme(legend.position = "none"),
-  nc_2 + theme(legend.position = "none", axis.title.y = element_blank()),
-  
-  labels = c("a","b"),
-  label_size = 20,
-  
-  rel_widths = c(1,.9),
-  label_x = c(0, -0.05)
-  ),
-  
-  legend_nc,
-  
-  ncol = 1,
-  rel_heights = c(1,.1)
+nc_all_ter<- bind_rows(
+  nc_tercile_y(nc_primary, "log_mapbiomas_def_primary_km2_lag") %>% mutate(type = "primary"),
+  nc_tercile_y(nc_secondary, "log_mapbiomas_def_secondary_km2_lag") %>% mutate(type = "secondary")
 )
-```
 
-## Terciles de exposición
+nc_all_ter %>%
+  filter(!is.na(malaria_cases)) %>%
+  group_by(type, tercile) %>%
+  summarise(pooled = round(cor(pred_y, malaria_cases), 2),
+            rrmse = round(100 * sqrt(mean((pred_y - malaria_cases)^2)) / mean(malaria_cases), 1),
+            ratio = round(mean(pred_y) / mean(malaria_cases), 3), .groups = "drop")
+```
 
 ```{r}
-nc_secondary_ter <- nc_tercile_y(nc_secondary, "log_mapbiomas_def_secondary_km2_lag")
-tercile_table_y(nc_secondary_ter)
+nc_all_ter %>%
+  group_by(type, tercile, year) %>%
+  summarise(mean_predicted = mean(pred_y),
+            mean_observed = mean(malaria_cases, na.rm = TRUE), .groups = "drop") %>%
+  pivot_longer(c(mean_predicted, mean_observed), names_to = "name", values_to = "value") %>%
+  ggplot(aes(x = year, y = value, color = name, group = name)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 0.8) +
+  facet_grid(type ~ tercile, scales = "free_y") +
+  scale_x_continuous(breaks = seq(2011, 2020, by = 3)) +
+  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+                     labels = c("mean_predicted" = "Mean predicted", "mean_observed" = "Mean observed")) +
+  labs(x = "Year", y = "Malaria cases", color = NULL) +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 8),
+        strip.text = element_text(size = 9),
+        legend.position = "bottom")
 ```
 
-```{r, fig.width = 10, fig.height = 4}
-plot_tercile_y(nc_secondary_ter)
+## Coeficientes del outcome
+
+```{r}
+coefs_y<- imap_dfr(list(primary = outcome_primary, secondary = outcome_secondary), function(ms, tp) {
+  map_dfr(ms, function(m) {
+    s<- summary(m)$coefficients$cond
+    tibble(term = rownames(s), est = s[, 1], se = s[, 2], z = s[, 3])
+  }, .id = "year") %>%
+    mutate(type = tp)
+}) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(year = as.numeric(year),
+         term = case_when(term == paste0("log_mapbiomas_def_", type, "_km2_lag") ~ "exposure",
+                          term == paste0("log_ring2_def_", type, "_km2_lag") ~ "spillover",
+                          str_detect(term, "log_mapbiomas_def_") ~ "other",
+                          TRUE ~ term))
 ```
 
----
+### Coeficientes por año
 
-# 4. Análisis extra — Curso natural de los mediadores
+```{r}
+coefs_y %>%
+  filter(type == "primary") %>%
+  ggplot(aes(x = year, y = est)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_pointrange(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se), size = 0.2) +
+  facet_wrap(~ term, scales = "free_y", ncol = 4) +
+  scale_x_continuous(breaks = seq(2011, 2020, by = 3)) +
+  labs(x = "Year", y = "Coefficient (95% CI)", title = "Primary") +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 8),
+        strip.text = element_text(size = 8))
+```
 
-## MapBiomas primaria
+```{r}
+coefs_y %>%
+  filter(type == "secondary") %>%
+  ggplot(aes(x = year, y = est)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_pointrange(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se), size = 0.2) +
+  facet_wrap(~ term, scales = "free_y", ncol = 4) +
+  scale_x_continuous(breaks = seq(2011, 2020, by = 3)) +
+  labs(x = "Year", y = "Coefficient (95% CI)", title = "Secondary") +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 8),
+        strip.text = element_text(size = 8))
+```
+
+# 2. Natural course de los mediadores
+
+## Deforestación primaria
 
 ```{r}
 set.seed(123)
-sim_med_primary_mc <- list()
+sim_med_primary_mc<- list()
 for (i in year_seq) {
-  dat_i <- mc_data %>% filter(year == i)
+  dat_i<- mc_data %>% filter(year == i)
 
   if (i == t0) {
-    dat_nat     <- dat_i
-    nd_nat_base <- dat_nat
+    dat_nat<- dat_i
+    nd_nat_base<- dat_nat
   } else {
-    prev_sim <- sim_med_primary_mc[[as.character(i - 1)]] %>%
+    prev_sim<- sim_med_primary_mc[[as.character(i - 1)]] %>%
       dplyr::select(mc_id, ends_with("_sim_nat"))
-    dat_nat     <- left_join(dat_i, prev_sim, by = "mc_id")
-    nd_nat_base <- dat_nat
+    dat_nat<- left_join(dat_i, prev_sim, by = "mc_id")
+    nd_nat_base<- dat_nat
     for (sv in grep("_sim_nat$", names(nd_nat_base), value = TRUE)) {
-      lag_col <- sub("_sim_nat$", "_lag", sv)
-      if (lag_col %in% names(nd_nat_base)) nd_nat_base[[lag_col]] <- nd_nat_base[[sv]]
+      lag_col<- sub("_sim_nat$", "_lag", sv)
+      if (lag_col %in% names(nd_nat_base)) nd_nat_base[[lag_col]]<- nd_nat_base[[sv]]
     }
   }
 
   for (m_conf in conf_primary[[as.character(i)]]) {
-    conf_name <- all.vars(formula(m_conf))[1]
-    dat_nat[[paste0(conf_name, "_sim_nat")]] <- rnorm(nrow(dat_nat),
+    conf_name<- all.vars(formula(m_conf))[1]
+    dat_nat[[paste0(conf_name, "_sim_nat")]]<- rnorm(nrow(dat_nat),
                                                       predict(m_conf, newdata = nd_nat_base),
                                                       sigma(m_conf))
   }
 
-  sim_med_primary_mc[[as.character(i)]] <- dat_nat
+  sim_med_primary_mc[[as.character(i)]]<- dat_nat
 }
 
-sim_med_primary <- agg_mc(sim_med_primary_mc)
+sim_med_primary<- agg_mc(sim_med_primary_mc)
 
-nc_med_primary_sum <- bind_rows(sim_med_primary) %>%
+nc_med_primary_sum<- bind_rows(sim_med_primary) %>%
   group_by(year) %>%
   summarise(across(c(evi_dist, trange, spei_24_dist, prep_dist, cambio_antropico_notala, prop_migration,
                      ends_with("_sim_nat")),
                    ~ mean(.x, na.rm = TRUE)), .groups = "drop") %>%
   pivot_longer(-year, names_to = "var", values_to = "value") %>%
   mutate(
-    name     = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
+    name = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
     mediator = str_remove(var, "_sim_nat$")
   )
 ```
@@ -435,73 +386,85 @@ nc_med_primary_sum %>%
     values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")
   ) +
-  labs(x = "Year", y = "Mean", color = NULL, title = "MapBiomas primaria — Mediadores") +
+  labs(x = "Year", y = "Mean", color = NULL, title = "Primaria — Mediadores") +
   theme_classic(base_size = 11) +
   theme(
-    axis.line         = element_line(color = "black", linewidth = 0.45),
-    axis.ticks        = element_line(color = "black", linewidth = 0.35),
-    axis.text         = element_text(color = "black", size = 10),
-    axis.title        = element_text(color = "black", size = 11),
-    axis.title.x      = element_text(margin = margin(t = 8)),
-    axis.title.y      = element_text(margin = margin(r = 8)),
-    legend.position   = "bottom",
-    legend.text       = element_text(size = 10),
-    legend.key.width  = unit(1.5, "cm"),
+    axis.line = element_line(color = "black", linewidth = 0.45),
+    axis.ticks = element_line(color = "black", linewidth = 0.35),
+    axis.text = element_text(color = "black", size = 10),
+    axis.title = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    legend.position = "bottom",
+    legend.text = element_text(size = 10),
+    legend.key.width = unit(1.5, "cm"),
     legend.key.height = unit(0.4, "cm"),
     legend.background = element_blank(),
-    plot.margin       = margin(10, 15, 8, 10)
+    plot.margin = margin(10, 15, 8, 10)
   )
 ```
 
 ### Terciles de exposición
 
-```{r, fig.width = 10, fig.height = 12}
-nc_med_primary_ter <- nc_tercile_med(sim_med_primary, "log_mapbiomas_def_primary_km2_lag")
-plot_tercile_med(nc_med_primary_ter)
+```{r}
+nc_med_primary_ter<- nc_tercile_med(sim_med_primary, "log_mapbiomas_def_primary_km2_lag")
+nc_med_primary_ter %>%
+  ggplot(aes(x = year, y = value, color = name, group = name)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 0.8) +
+  facet_grid(mediator ~ tercile, scales = "free_y", labeller = labeller(tercile = label_both)) +
+  scale_x_continuous(breaks = seq(2010, 2020, by = 2)) +
+  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+                     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")) +
+  labs(x = "Year", y = "Mean", color = NULL) +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 7),
+        strip.text = element_text(size = 8),
+        legend.position = "bottom")
 ```
 
-## MapBiomas secundaria
+## Deforestación secundaria
 
 ```{r}
 set.seed(123)
-sim_med_secondary_mc <- list()
+sim_med_secondary_mc<- list()
 for (i in year_seq) {
-  dat_i <- mc_data %>% filter(year == i)
+  dat_i<- mc_data %>% filter(year == i)
 
   if (i == t0) {
-    dat_nat     <- dat_i
-    nd_nat_base <- dat_nat
+    dat_nat<- dat_i
+    nd_nat_base<- dat_nat
   } else {
-    prev_sim <- sim_med_secondary_mc[[as.character(i - 1)]] %>%
+    prev_sim<- sim_med_secondary_mc[[as.character(i - 1)]] %>%
       dplyr::select(mc_id, ends_with("_sim_nat"))
-    dat_nat     <- left_join(dat_i, prev_sim, by = "mc_id")
-    nd_nat_base <- dat_nat
+    dat_nat<- left_join(dat_i, prev_sim, by = "mc_id")
+    nd_nat_base<- dat_nat
     for (sv in grep("_sim_nat$", names(nd_nat_base), value = TRUE)) {
-      lag_col <- sub("_sim_nat$", "_lag", sv)
-      if (lag_col %in% names(nd_nat_base)) nd_nat_base[[lag_col]] <- nd_nat_base[[sv]]
+      lag_col<- sub("_sim_nat$", "_lag", sv)
+      if (lag_col %in% names(nd_nat_base)) nd_nat_base[[lag_col]]<- nd_nat_base[[sv]]
     }
   }
 
   for (m_conf in conf_secondary[[as.character(i)]]) {
-    conf_name <- all.vars(formula(m_conf))[1]
-    dat_nat[[paste0(conf_name, "_sim_nat")]] <- rnorm(nrow(dat_nat),
+    conf_name<- all.vars(formula(m_conf))[1]
+    dat_nat[[paste0(conf_name, "_sim_nat")]]<- rnorm(nrow(dat_nat),
                                                       predict(m_conf, newdata = nd_nat_base),
                                                       sigma(m_conf))
   }
 
-  sim_med_secondary_mc[[as.character(i)]] <- dat_nat
+  sim_med_secondary_mc[[as.character(i)]]<- dat_nat
 }
 
-sim_med_secondary <- agg_mc(sim_med_secondary_mc)
+sim_med_secondary<- agg_mc(sim_med_secondary_mc)
 
-nc_med_secondary_sum <- bind_rows(sim_med_secondary) %>%
+nc_med_secondary_sum<- bind_rows(sim_med_secondary) %>%
   group_by(year) %>%
   summarise(across(c(evi_dist, trange, spei_24_dist, prep_dist, cambio_antropico_notala, prop_migration,
                      ends_with("_sim_nat")),
                    ~ mean(.x, na.rm = TRUE)), .groups = "drop") %>%
   pivot_longer(-year, names_to = "var", values_to = "value") %>%
   mutate(
-    name     = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
+    name = if_else(str_detect(var, "_sim_nat$"), "mean_predicted", "mean_observed"),
     mediator = str_remove(var, "_sim_nat$")
   )
 ```
@@ -516,27 +479,39 @@ nc_med_secondary_sum %>%
     values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")
   ) +
-  labs(x = "Year", y = "Mean", color = NULL, title = "MapBiomas secundaria — Mediadores") +
+  labs(x = "Year", y = "Mean", color = NULL, title = "Secundaria — Mediadores") +
   theme_classic(base_size = 11) +
   theme(
-    axis.line         = element_line(color = "black", linewidth = 0.45),
-    axis.ticks        = element_line(color = "black", linewidth = 0.35),
-    axis.text         = element_text(color = "black", size = 10),
-    axis.title        = element_text(color = "black", size = 11),
-    axis.title.x      = element_text(margin = margin(t = 8)),
-    axis.title.y      = element_text(margin = margin(r = 8)),
-    legend.position   = "bottom",
-    legend.text       = element_text(size = 10),
-    legend.key.width  = unit(1.5, "cm"),
+    axis.line = element_line(color = "black", linewidth = 0.45),
+    axis.ticks = element_line(color = "black", linewidth = 0.35),
+    axis.text = element_text(color = "black", size = 10),
+    axis.title = element_text(color = "black", size = 11),
+    axis.title.x = element_text(margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8)),
+    legend.position = "bottom",
+    legend.text = element_text(size = 10),
+    legend.key.width = unit(1.5, "cm"),
     legend.key.height = unit(0.4, "cm"),
     legend.background = element_blank(),
-    plot.margin       = margin(10, 15, 8, 10)
+    plot.margin = margin(10, 15, 8, 10)
   )
 ```
 
 ### Terciles de exposición
 
-```{r, fig.width = 10, fig.height = 12}
-nc_med_secondary_ter <- nc_tercile_med(sim_med_secondary, "log_mapbiomas_def_secondary_km2_lag")
-plot_tercile_med(nc_med_secondary_ter)
+```{r}
+nc_med_secondary_ter<- nc_tercile_med(sim_med_secondary, "log_mapbiomas_def_secondary_km2_lag")
+nc_med_secondary_ter %>%
+  ggplot(aes(x = year, y = value, color = name, group = name)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 0.8) +
+  facet_grid(mediator ~ tercile, scales = "free_y", labeller = labeller(tercile = label_both)) +
+  scale_x_continuous(breaks = seq(2010, 2020, by = 2)) +
+  scale_color_manual(values = c("mean_predicted" = "red4", "mean_observed" = "blue4"),
+                     labels = c("mean_predicted" = "Predicted", "mean_observed" = "Observed")) +
+  labs(x = "Year", y = "Mean", color = NULL) +
+  theme_classic() +
+  theme(axis.text = element_text(color = "black", size = 7),
+        strip.text = element_text(size = 8),
+        legend.position = "bottom")
 ```

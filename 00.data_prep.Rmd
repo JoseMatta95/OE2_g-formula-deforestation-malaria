@@ -12,49 +12,48 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 library(tidyverse)
 library(sf)
 library(innovar)
+library(rgee)
 library(dagitty)
 
+ee_Initialize(quiet = TRUE)
+
 source("./_functions.R")
-
-OUT_DIR <- "./Data/final_data"
 ```
-
 
 # 1. Función de preparación
 
 ```{r prep_fn}
-# Pipeline compartido para malaria total, vivax y falciparum.
-# Recibe la ruta al CSV crudo y devuelve malaria_data listo para g-formula.
 
-prep_malaria_data <- function(csv_path, distritos) {
+prep_malaria_data<- function(csv_path, distritos, ring_def) {
 
   read.csv(csv_path) %>%
     mutate(
-      pop_worldp              = round(pop_worldp),
-      cambio_antropico_tala   = lclu_urban + lclu_agromosaic + prop_urbanization + areakm2_logging_cum,
+      malaria_cases = if_else(iddist %/% 100 == 1608, malaria_cases, replace_na(malaria_cases, 0)),
+      pop_worldp = round(pop_worldp),
+      cambio_antropico_tala = lclu_urban + lclu_agromosaic + prop_urbanization + areakm2_logging_cum,
       cambio_antropico_notala = lclu_urban + lclu_agromosaic + prop_urbanization,
     ) %>%
     rename(deforest_cat = deforest_cum_cat) %>%
     group_by(iddist) %>%
     mutate(
-      iddist               = (iddist),
-      year                 = as.numeric(year),
-      trange               = tmmx_dist - tmmn_dist,
-      deforest_km2_lag     = lag(deforest_km2),
+      iddist = (iddist),
+      year = as.numeric(year),
+      trange = tmmx_dist - tmmn_dist,
+      deforest_km2_lag = lag(deforest_km2),
       log_deforest_km2_lag = log(deforest_km2_lag),
-      mapbiomas_def_primary_km2_lag       = lag(mapbiomas_def_primary_km2),
-      mapbiomas_def_secondary_km2_lag     = lag(mapbiomas_def_secondary_km2),
-      mapbiomas_total_def_km2_lag         = lag(mapbiomas_total_def_km2),
-      log_mapbiomas_def_primary_km2_lag   = log(mapbiomas_def_primary_km2_lag),
+      mapbiomas_def_primary_km2_lag = lag(mapbiomas_def_primary_km2),
+      mapbiomas_def_secondary_km2_lag = lag(mapbiomas_def_secondary_km2),
+      mapbiomas_total_def_km2_lag = lag(mapbiomas_total_def_km2),
+      log_mapbiomas_def_primary_km2_lag = log(mapbiomas_def_primary_km2_lag),
       log_mapbiomas_def_secondary_km2_lag = log(mapbiomas_def_secondary_km2_lag),
-      log_mapbiomas_total_def_km2_lag     = log(mapbiomas_total_def_km2_lag),
-      trange_lag               = lag(trange),
-      evi_dist_lag             = lag(evi_dist),
-      spei_24_dist_lag         = lag(spei_24_dist),
-      prep_dist_lag            = lag(prep_dist),
-      prop_migration_lag       = lag(prop_migration),
-      edu_prop_lag             = lag(edu_prop),
-      wi_prop_lag              = lag(wi_prop),
+      log_mapbiomas_total_def_km2_lag = log(mapbiomas_total_def_km2_lag),
+      trange_lag = lag(trange),
+      evi_dist_lag = lag(evi_dist),
+      spei_24_dist_lag = lag(spei_24_dist),
+      prep_dist_lag = lag(prep_dist),
+      prop_migration_lag = lag(prop_migration),
+      edu_prop_lag = lag(edu_prop),
+      wi_prop_lag = lag(wi_prop),
       cambio_antropico_notala_lag = lag(cambio_antropico_notala)
     ) %>%
     filter(year %in% 2010:2020) %>%
@@ -65,30 +64,30 @@ prep_malaria_data <- function(csv_path, distritos) {
                   log_deforest_km2_lag,
                   everything()) %>%
     mutate(
-      .ca_lag_orig     = cambio_antropico_notala_lag,
-      .ca_mean_ref     = mean(cambio_antropico_notala, na.rm = TRUE),
-      .ca_sd_ref       = sd(cambio_antropico_notala,   na.rm = TRUE),
-      .pmig_lag_orig   = prop_migration_lag,
-      .pmig_mean_ref   = mean(prop_migration,          na.rm = TRUE),
-      .pmig_sd_ref     = sd(prop_migration,            na.rm = TRUE),
+      .ca_lag_orig = cambio_antropico_notala_lag,
+      .ca_mean_ref = mean(cambio_antropico_notala, na.rm = TRUE),
+      .ca_sd_ref = sd(cambio_antropico_notala, na.rm = TRUE),
+      .pmig_lag_orig = prop_migration_lag,
+      .pmig_mean_ref = mean(prop_migration, na.rm = TRUE),
+      .pmig_sd_ref = sd(prop_migration, na.rm = TRUE),
       .trange_lag_orig = trange_lag,
-      .trange_mean_ref = mean(trange,                  na.rm = TRUE),
-      .trange_sd_ref   = sd(trange,                    na.rm = TRUE),
-      .spei_lag_orig   = spei_24_dist_lag,
-      .spei_mean_ref   = mean(spei_24_dist,            na.rm = TRUE),
-      .spei_sd_ref     = sd(spei_24_dist,              na.rm = TRUE),
-      .evi_lag_orig    = evi_dist_lag,
-      .evi_mean_ref    = mean(evi_dist,                na.rm = TRUE),
-      .evi_sd_ref      = sd(evi_dist,                  na.rm = TRUE),
-      .prep_lag_orig   = prep_dist_lag,
-      .prep_mean_ref   = mean(prep_dist,               na.rm = TRUE),
-      .prep_sd_ref     = sd(prep_dist,                 na.rm = TRUE),
-      .edu_lag_orig    = edu_prop_lag,
-      .edu_mean_ref    = mean(edu_prop,                na.rm = TRUE),
-      .edu_sd_ref      = sd(edu_prop,                  na.rm = TRUE),
-      .wi_lag_orig     = wi_prop_lag,
-      .wi_mean_ref     = mean(wi_prop,                 na.rm = TRUE),
-      .wi_sd_ref       = sd(wi_prop,                   na.rm = TRUE)
+      .trange_mean_ref = mean(trange, na.rm = TRUE),
+      .trange_sd_ref = sd(trange, na.rm = TRUE),
+      .spei_lag_orig = spei_24_dist_lag,
+      .spei_mean_ref = mean(spei_24_dist, na.rm = TRUE),
+      .spei_sd_ref = sd(spei_24_dist, na.rm = TRUE),
+      .evi_lag_orig = evi_dist_lag,
+      .evi_mean_ref = mean(evi_dist, na.rm = TRUE),
+      .evi_sd_ref = sd(evi_dist, na.rm = TRUE),
+      .prep_lag_orig = prep_dist_lag,
+      .prep_mean_ref = mean(prep_dist, na.rm = TRUE),
+      .prep_sd_ref = sd(prep_dist, na.rm = TRUE),
+      .edu_lag_orig = edu_prop_lag,
+      .edu_mean_ref = mean(edu_prop, na.rm = TRUE),
+      .edu_sd_ref = sd(edu_prop, na.rm = TRUE),
+      .wi_lag_orig = wi_prop_lag,
+      .wi_mean_ref = mean(wi_prop, na.rm = TRUE),
+      .wi_sd_ref = sd(wi_prop, na.rm = TRUE)
     ) %>%
     mutate(
       across(c(trange, trange_lag,
@@ -100,291 +99,126 @@ prep_malaria_data <- function(csv_path, distritos) {
                edu_prop_lag, wi_prop_lag,
                area_oil_km2, protected_area_total),
              ~as.numeric(scale(.x))),
-      cambio_antropico_notala_lag = (.ca_lag_orig     - .ca_mean_ref)     / .ca_sd_ref,
-      prop_migration_lag          = (.pmig_lag_orig   - .pmig_mean_ref)   / .pmig_sd_ref,
-      trange_lag                  = (.trange_lag_orig - .trange_mean_ref) / .trange_sd_ref,
-      spei_24_dist_lag            = (.spei_lag_orig   - .spei_mean_ref)   / .spei_sd_ref,
-      evi_dist_lag                = (.evi_lag_orig    - .evi_mean_ref)    / .evi_sd_ref,
-      prep_dist_lag               = (.prep_lag_orig   - .prep_mean_ref)   / .prep_sd_ref,
-      edu_prop_lag                = (.edu_lag_orig    - .edu_mean_ref)    / .edu_sd_ref,
-      wi_prop_lag                 = (.wi_lag_orig     - .wi_mean_ref)     / .wi_sd_ref
+      cambio_antropico_notala_lag = (.ca_lag_orig - .ca_mean_ref) / .ca_sd_ref,
+      prop_migration_lag = (.pmig_lag_orig - .pmig_mean_ref) / .pmig_sd_ref,
+      trange_lag = (.trange_lag_orig - .trange_mean_ref) / .trange_sd_ref,
+      spei_24_dist_lag = (.spei_lag_orig - .spei_mean_ref) / .spei_sd_ref,
+      evi_dist_lag = (.evi_lag_orig - .evi_mean_ref) / .evi_sd_ref,
+      prep_dist_lag = (.prep_lag_orig - .prep_mean_ref) / .prep_sd_ref,
+      edu_prop_lag = (.edu_lag_orig - .edu_mean_ref) / .edu_sd_ref,
+      wi_prop_lag = (.wi_lag_orig - .wi_mean_ref) / .wi_sd_ref
     ) %>%
-    dplyr::select(-.ca_lag_orig,     -.ca_mean_ref,     -.ca_sd_ref,
-                  -.pmig_lag_orig,   -.pmig_mean_ref,   -.pmig_sd_ref,
+    dplyr::select(-.ca_lag_orig, -.ca_mean_ref, -.ca_sd_ref,
+                  -.pmig_lag_orig, -.pmig_mean_ref, -.pmig_sd_ref,
                   -.trange_lag_orig, -.trange_mean_ref, -.trange_sd_ref,
-                  -.spei_lag_orig,   -.spei_mean_ref,   -.spei_sd_ref,
-                  -.evi_lag_orig,    -.evi_mean_ref,    -.evi_sd_ref,
-                  -.prep_lag_orig,   -.prep_mean_ref,   -.prep_sd_ref,
-                  -.edu_lag_orig,    -.edu_mean_ref,    -.edu_sd_ref,
-                  -.wi_lag_orig,     -.wi_mean_ref,     -.wi_sd_ref) -> base
+                  -.spei_lag_orig, -.spei_mean_ref, -.spei_sd_ref,
+                  -.evi_lag_orig, -.evi_mean_ref, -.evi_sd_ref,
+                  -.prep_lag_orig, -.prep_mean_ref, -.prep_sd_ref,
+                  -.edu_lag_orig, -.edu_mean_ref, -.edu_sd_ref,
+                  -.wi_lag_orig, -.wi_mean_ref, -.wi_sd_ref) -> base
 
-  # sf para calcular spillovers sobre el mismo objeto
-  base_sf <- base %>%
+  base_sf<- base %>%
     left_join(distritos %>% dplyr::select(iddist, geometry), by = "iddist") %>%
     st_as_sf()
 
-  spill_cont <- calc_spillover_continuous(base_sf, radio_km = 2,
+  spill_cont<- calc_spillover_continuous(base_sf, radio_km = 2,
       deforest_var = "mapbiomas_total_def_km2_lag") %>%
     dplyr::select(year, iddist, log_mean_neighbors_deforest)
 
-  spill_primary <- calc_spillover_continuous(base_sf, radio_km = 2,
+  spill_primary<- calc_spillover_continuous(base_sf, radio_km = 2,
       deforest_var = "mapbiomas_def_primary_km2_lag") %>%
     dplyr::select(year, iddist, log_mean_neighbors_deforest_primary = log_mean_neighbors_deforest)
 
-  spill_secondary <- calc_spillover_continuous(base_sf, radio_km = 2,
+  spill_secondary<- calc_spillover_continuous(base_sf, radio_km = 2,
       deforest_var = "mapbiomas_def_secondary_km2_lag") %>%
     dplyr::select(year, iddist, log_mean_neighbors_deforest_secondary = log_mean_neighbors_deforest)
 
   base %>%
-    left_join(spill_cont,      by = c("year", "iddist")) %>%
-    left_join(spill_primary,   by = c("year", "iddist")) %>%
-    left_join(spill_secondary, by = c("year", "iddist"))
+    left_join(spill_cont, by = c("year", "iddist")) %>%
+    left_join(spill_primary, by = c("year", "iddist")) %>%
+    left_join(spill_secondary, by = c("year", "iddist")) %>%
+    left_join(ring_def, by = c("year", "iddist"))
 }
 ```
-
 
 # 2. Distritos (geometría)
 
 ```{r distritos}
 data("Peru")
-distritos <-
+distritos<-
   Peru %>%
   filter(dep == "LORETO") %>%
   rename(iddist = ubigeo) %>%
   mutate(iddist = as.integer(iddist))
 ```
 
+```{r ring}
+distritos_utm<- distritos %>%
+  dplyr::select(iddist) %>%
+  st_transform(32718)
+
+ring_def<- map(c(2, 7), function(w) {
+  ring<- distritos_utm %>%
+    { st_set_geometry(., st_sfc(map2(st_geometry(st_buffer(., w * 1000)), st_geometry(.), st_difference), crs = 32718)) }
+  pieces<- st_intersection(ring, distritos_utm %>% rename(iddist_nb = iddist)) %>%
+    filter(iddist != iddist_nb) %>%
+    st_collection_extract("POLYGON") %>%
+    group_by(iddist, iddist_nb) %>%
+    summarise(.groups = "drop") %>%
+    filter(as.numeric(st_area(.)) > 10000) %>%
+    mutate(pair_id = paste(iddist, iddist_nb, sep = "_"),
+      len = map2_dbl(iddist, iddist_nb, function(a, b)
+        sum(as.numeric(st_length(st_intersection(st_boundary(st_geometry(distritos_utm)[distritos_utm$iddist == a]),
+          st_buffer(st_geometry(distritos_utm)[distritos_utm$iddist == b], 50))))))) %>%
+    group_by(iddist) %>%
+    mutate(wt = len / sum(len)) %>%
+    ungroup()
+  get_deforestation_geobosques(periodo = 2009:2020,
+    geometry = pol_as_ee(pieces %>% st_transform(4326) %>% dplyr::select(pair_id), id = "pair_id", simplify = 100),
+    source = "mapbiomas", id_column = "pair_id") %>%
+    mutate(year = as.numeric(year)) %>%
+    left_join(pieces %>% st_drop_geometry() %>% dplyr::select(pair_id, iddist, wt), by = "pair_id") %>%
+    arrange(pair_id, year) %>%
+    group_by(pair_id) %>%
+    mutate(primary_lag = lag(mapbiomas_def_primary_km2), secondary_lag = lag(mapbiomas_def_secondary_km2)) %>%
+    group_by(iddist, year) %>%
+    summarise("log_ring{w}_def_primary_km2_lag" := log(pmax(sum(wt * primary_lag), 0.0001)),
+      "log_ring{w}_def_secondary_km2_lag" := log(pmax(sum(wt * secondary_lag), 0.0001)), .groups = "drop")
+}) %>%
+  reduce(left_join, by = c("iddist", "year"))
+```
 
 # 3. Preparar datos por especie
 
 ```{r malaria_total}
 set.seed(123)
-malaria_data <- prep_malaria_data(
+malaria_data<- prep_malaria_data(
   "./Data/raw_data/malaria_deforest_data.csv",
-  distritos
+  distritos,
+  ring_def
 )
 ```
 
 ```{r malaria_vivax}
-malaria_data_v <- prep_malaria_data(
+malaria_data_v<- prep_malaria_data(
   "./Data/raw_data/malaria_deforest_data_v.csv",
-  distritos
+  distritos,
+  ring_def
 )
 ```
 
 ```{r malaria_falciparum}
-malaria_data_f <- prep_malaria_data(
+malaria_data_f<- prep_malaria_data(
   "./Data/raw_data/malaria_deforest_data_f.csv",
-  distritos
+  distritos,
+  ring_def
 )
 ```
-
 
 # 4. DAG
 
 ```{r dag}
-dag <-
-  dagitty(
-    'dag {
-bb="-0.5,-0.5,0.5,0.5"
-"deforestation 0" [exposure,pos="-0.166,-0.023"]
-"drought 0" [adjusted,pos="-0.313,-0.083"]
-"drought 1" [pos="-0.025,-0.067"]
-"education level 0" [adjusted,pos="-0.313,-0.377"]
-"education level 1" [pos="-0.033,-0.369"]
-"healthcare access" [pos="-0.129,0.389"]
-"land cover 0" [adjusted,pos="-0.312,-0.224"]
-"land cover 1" [pos="-0.027,-0.215"]
-"lclu_anthropic 1" [pos="-0.021,0.104"]
-"lclu_antrhopic 0" [adjusted,pos="-0.274,0.093"]
-"migration 0" [adjusted,pos="-0.311,0.221"]
-"migration 1" [pos="-0.010,0.219"]
-"oil extraction" [adjusted,pos="-0.226,-0.413"]
-"precipitation 0" [adjusted,pos="-0.309,-0.005"]
-"precipitation 1" [pos="-0.022,0.025"]
-"protected area" [adjusted,pos="-0.106,-0.410"]
-"temp 0" [adjusted,pos="-0.313,-0.157"]
-"temp 1" [pos="-0.027,-0.147"]
-"wealth index 0" [adjusted,pos="-0.311,-0.292"]
-"wealth index 1" [pos="-0.031,-0.280"]
-ethnicity [adjusted,pos="-0.207,0.368"]
-malaria [outcome,pos="0.352,-0.036"]
-"deforestation 0" -> "drought 1"
-"deforestation 0" -> "land cover 1"
-"deforestation 0" -> "lclu_anthropic 1"
-"deforestation 0" -> "migration 1" [pos="-0.051,0.161"]
-"deforestation 0" -> "precipitation 1"
-"deforestation 0" -> "temp 1"
-"deforestation 0" -> malaria [pos="0.091,-0.095"]
-"drought 0" -> "deforestation 0"
-"drought 0" -> "drought 1" [pos="-0.111,-0.037"]
-"drought 0" -> "land cover 0" [pos="-0.349,-0.127"]
-"drought 0" -> "land cover 1" [pos="-0.144,-0.188"]
-"drought 0" -> "migration 0" [pos="-0.390,0.019"]
-"drought 1" -> "land cover 1" [pos="-0.074,-0.071"]
-"drought 1" -> "migration 1" [pos="0.065,0.016"]
-"drought 1" -> malaria
-"education level 0" -> "deforestation 0"
-"education level 0" -> "education level 1" [pos="-0.174,-0.296"]
-"education level 0" -> "healthcare access" [pos="0.015,-0.167"]
-"education level 0" -> "migration 0" [pos="-0.486,0.057"]
-"education level 0" -> "wealth index 0"
-"education level 1" -> "healthcare access" [pos="-0.200,-0.011"]
-"education level 1" -> "migration 1" [pos="0.180,-0.038"]
-"education level 1" -> "wealth index 1"
-"education level 1" -> malaria [pos="0.118,-0.356"]
-"healthcare access" -> malaria [pos="0.025,0.367"]
-"land cover 0" -> "deforestation 0"
-"land cover 0" -> "land cover 1" [pos="-0.159,-0.254"]
-"land cover 1" -> malaria [pos="0.081,-0.223"]
-"lclu_anthropic 1" -> "land cover 1" [pos="0.081,-0.022"]
-"lclu_anthropic 1" -> malaria
-"lclu_antrhopic 0" -> "deforestation 0"
-"lclu_antrhopic 0" -> "land cover 0" [pos="-0.236,-0.004"]
-"lclu_antrhopic 0" -> "land cover 1" [pos="-0.125,0.070"]
-"lclu_antrhopic 0" -> "lclu_anthropic 1"
-"migration 0" -> "deforestation 0" [pos="-0.263,0.225"]
-"migration 0" -> "lclu_antrhopic 0"
-"migration 0" -> "migration 1" [pos="-0.211,0.302"]
-"migration 1" -> "lclu_anthropic 1"
-"migration 1" -> malaria
-"oil extraction" -> "deforestation 0"
-"oil extraction" -> "land cover 0"
-"oil extraction" -> "land cover 1"
-"oil extraction" -> "wealth index 0"
-"oil extraction" -> malaria [pos="0.277,-0.501"]
-"precipitation 0" -> "deforestation 0"
-"precipitation 0" -> "drought 0" [pos="-0.282,-0.042"]
-"precipitation 0" -> "land cover 0" [pos="-0.389,-0.078"]
-"precipitation 0" -> "land cover 1"
-"precipitation 0" -> "precipitation 1" [pos="-0.165,0.058"]
-"precipitation 1" -> "drought 1" [pos="-0.050,-0.016"]
-"precipitation 1" -> "land cover 1" [pos="0.021,-0.104"]
-"precipitation 1" -> malaria [pos="0.129,-0.031"]
-"protected area" -> "deforestation 0"
-"protected area" -> "land cover 0" [pos="-0.192,-0.259"]
-"protected area" -> "land cover 1"
-"protected area" -> "lclu_anthropic 1" [pos="-0.118,-0.129"]
-"protected area" -> "lclu_antrhopic 0" [pos="-0.145,-0.171"]
-"protected area" -> malaria [pos="0.221,-0.389"]
-"temp 0" -> "deforestation 0"
-"temp 0" -> "drought 0" [pos="-0.294,-0.120"]
-"temp 0" -> "migration 0" [pos="-0.431,-0.033"]
-"temp 0" -> "temp 1"
-"temp 1" -> "drought 1"
-"temp 1" -> "migration 1" [pos="0.089,-0.015"]
-"temp 1" -> malaria
-"wealth index 0" -> "deforestation 0"
-"wealth index 0" -> "healthcare access" [pos="-0.141,0.157"]
-"wealth index 0" -> "migration 0" [pos="-0.459,-0.014"]
-"wealth index 0" -> "wealth index 1"
-"wealth index 1" -> "healthcare access" [pos="-0.112,-0.078"]
-"wealth index 1" -> "migration 1" [pos="0.154,-0.056"]
-"wealth index 1" -> malaria [pos="0.090,-0.278"]
-ethnicity -> "deforestation 0" [pos="-0.151,0.175"]
-ethnicity -> "healthcare access"
-}
-'
-  )
-
-dagitty::adjustmentSets(dag, exposure = "migration 1",outcome = "malaria", type = "minimal")
-```
-
-
-```{r}
-# DAG SIMPLIFIED
-
-dag_v2 <- dagitty(
-  ' dag {
-bb="-0.5,-0.5,0.5,0.5"
-"deforestation 0" [exposure,pos="-0.185,-0.086"]
-"drought 0" [pos="-0.337,-0.113"]
-"drought 1" [pos="0.004,-0.138"]
-"edu 0" [pos="-0.294,0.238"]
-"edu 1" [pos="-0.006,0.230"]
-"healthcare access" [pos="-0.101,0.346"]
-"land cover 0" [pos="-0.333,-0.329"]
-"land cover 1" [pos="-0.007,-0.322"]
-"lclu_anthropic 0" [pos="-0.328,0.152"]
-"lclu_anthropic 1" [pos="0.000,0.142"]
-"migration 0" [pos="-0.349,-0.032"]
-"migration 1" [pos="0.009,-0.038"]
-"oil extract" [pos="-0.208,-0.458"]
-"prep 0" [pos="-0.343,0.062"]
-"prep 1" [pos="0.011,0.051"]
-"protected areas" [pos="-0.223,0.291"]
-"temp 0" [pos="-0.344,-0.200"]
-"temp 1" [pos="-0.001,-0.217"]
-"wi 0" [pos="-0.310,-0.397"]
-"wi 1" [pos="-0.009,-0.400"]
-malaria [outcome,pos="0.241,-0.082"]
-"deforestation 0" -> "drought 1"
-"deforestation 0" -> "land cover 1"
-"deforestation 0" -> "lclu_anthropic 1"
-"deforestation 0" -> "migration 1"
-"deforestation 0" -> "prep 1"
-"deforestation 0" -> "temp 1"
-"deforestation 0" -> malaria [pos="-0.115,-0.085"]
-"drought 0" -> "deforestation 0"
-"drought 0" -> "drought 1"
-"drought 1" -> malaria
-"edu 0" -> "deforestation 0"
-"edu 0" -> "edu 1"
-"edu 0" -> "healthcare access" [pos="-0.261,0.389"]
-"edu 1" -> "healthcare access"
-"edu 1" -> malaria
-"healthcare access" -> malaria [pos="0.117,0.367"]
-"land cover 0" -> "deforestation 0"
-"land cover 0" -> "land cover 1"
-"land cover 0" -> "lclu_anthropic 1" [pos="-0.260,0.008"]
-"land cover 0" -> "migration 1"
-"land cover 1" -> malaria
-"lclu_anthropic 0" -> "deforestation 0"
-"lclu_anthropic 0" -> "land cover 1" [pos="-0.100,-0.056"]
-"lclu_anthropic 0" -> "lclu_anthropic 1"
-"lclu_anthropic 0" -> "migration 1"
-"lclu_anthropic 1" -> malaria
-"migration 0" -> "deforestation 0"
-"migration 0" -> "land cover 1" [pos="-0.199,-0.237"]
-"migration 0" -> "lclu_anthropic 1"
-"migration 0" -> "migration 1" [pos="-0.182,0.011"]
-"migration 1" -> malaria
-"oil extract" -> "deforestation 0" [pos="-0.122,-0.295"]
-"oil extract" -> malaria [pos="0.023,-0.498"]
-"prep 0" -> "deforestation 0"
-"prep 0" -> "drought 1" [pos="-0.067,0.029"]
-"prep 0" -> "prep 1"
-"prep 1" -> malaria
-"protected areas" -> "deforestation 0"
-"protected areas" -> "land cover 0"
-"protected areas" -> "land cover 1"
-"protected areas" -> "lclu_anthropic 0"
-"protected areas" -> "lclu_anthropic 1"
-"protected areas" -> "migration 1"
-"protected areas" -> "oil extract" [pos="-0.295,-0.262"]
-"protected areas" -> malaria [pos="0.052,0.384"]
-"temp 0" -> "deforestation 0"
-"temp 0" -> "drought 1" [pos="-0.139,-0.199"]
-"temp 0" -> "temp 1"
-"temp 1" -> malaria
-"wi 0" -> "deforestation 0"
-"wi 0" -> "healthcare access" [pos="-0.198,0.183"]
-"wi 0" -> "land cover 1"
-"wi 0" -> "lclu_anthropic 1"
-"wi 0" -> "migration 1"
-"wi 0" -> "wi 1"
-"wi 1" -> "healthcare access" [pos="-0.150,0.051"]
-"wi 1" -> malaria
-}
-'
-)
-```
-
-
-```{r}
-# DAG SIMPLIFIED — nombres reales de las variables
-
-dag_v2_named <- dagitty(
+dag_v2_named<- dagitty(
   ' dag {
 bb="-0.5,-0.5,0.5,0.5"
 "Deforestation 0" [exposure,pos="-0.185,-0.086"]
@@ -471,12 +305,7 @@ bb="-0.5,-0.5,0.5,0.5"
 ```
 
 ```{r}
-# dag
-
-library(dagitty)
-library(tidyverse)
-
-dag_intro <-
+dag_intro<-
   dagitty::dagitty(
     '
     dag {
@@ -502,21 +331,15 @@ C -> "Malaria t=1"
 '
   )
 
-plot(dag)
-
-library(dagitty)
-library(tidyverse)
-
-
-nodes <- dag_intro %>%
+nodes<- dag_intro %>%
   coordinates() %>%
   imap(~ enframe(.x, name = "name", value = .y)) %>%
   reduce(left_join, by = "name") %>%
   mutate(
     has_t = str_detect(name, " t=\\d$"),
     label = str_replace(name, "^(.*) t=(\\d)$", "\\1[t==\\2]"),
-    hw    = str_length(str_remove(name, " t=\\d$")) * 0.0035 + if_else(has_t, 0.006, 0) + 0.003,
-    hh    = 0.0012
+    hw = str_length(str_remove(name, " t=\\d$")) * 0.0035 + if_else(has_t, 0.006, 0) + 0.003,
+    hh = 0.0012
   )
 
 dag_intro %>%
@@ -569,15 +392,15 @@ dag_v2_named %>%
       imap(~ enframe(.x, value = .y)) %>%
       reduce(left_join, by = "name") %>%
       mutate(
-        y     = -y,
-        t     = str_extract(name, "(?<= )[01]$"),
+        y = -y,
+        t = str_extract(name, "(?<= )[01]$"),
         label = name %>%
           str_remove(" [01]$") %>%
           paste0("'", ., "'") %>%
 
                     if_else(str_detect(name, "^(Deforestation|Malaria) "), paste0("bold(", ., ")"), .) %>%
           paste0(if_else(is.na(t), "", paste0("[t==", t, "]"))),
-  
+
         w_in = map_dbl(label, ~ grid::textGrob(parse(text = .x), gp = grid::gpar(fontsize = 3.5 * .pt)) %>%
                          grid::grobWidth() %>% grid::convertWidth("in", valueOnly = TRUE)),
         h_in = map_dbl(label, ~ grid::textGrob(parse(text = .x), gp = grid::gpar(fontsize = 3.5 * .pt)) %>%
@@ -593,7 +416,7 @@ dag_v2_named %>%
   mutate(
     x = (1 - s)^2 * x_v + 2 * (1 - s) * s * cx + s^2 * x_w,
     y = (1 - s)^2 * y_v + 2 * (1 - s) * s * cy + s^2 * y_w,
-   
+
     across(c(w_in_v, w_in_w), ~ .x / 2 * diff(range(x)) * 1.12 / (12 - 1.6) + 0.004, .names = "hw_{str_sub(.col, 6)}"),
     across(c(h_in_v, h_in_w), ~ .x / 2 * diff(range(y)) * 1.08 / (9 - 0.3) + 0.008, .names = "hh_{str_sub(.col, 6)}"),
     keep = !(abs(x - x_v) < hw_v & abs(y - y_v) < hh_v) & !(abs(x - x_w) < hw_w & abs(y - y_w) < hh_w)
@@ -603,7 +426,7 @@ dag_v2_named %>%
   geom_path(data = ~ filter(.x, keep), aes(group = id),
             linewidth = 0.5, colour = "black", linejoin = "mitre",
             arrow = arrow(angle = 20, length = unit(2.5, "mm"), type = "open")) +
-  
+
   geom_label(data = ~ bind_rows(distinct(.x, x = x_v, y = y_v, label = label_v),
                                 distinct(.x, x = x_w, y = y_w, label = label_w)) %>% distinct(),
              aes(label = label), parse = TRUE, size = 3.5,
@@ -612,26 +435,21 @@ dag_v2_named %>%
   scale_y_continuous(expand = expansion(mult = 0.04)) +
   coord_cartesian(clip = "off") +
   theme_void() +
-  
+
   theme(plot.margin = margin(0.15, 0.8, 0.15, 0.8, "in"))
 
 ```
 
 ```{r}
-ggsave("./figures/figure2.png", width = fig_w, height = fig_h, dpi = 300, bg = "white")
+ggsave("./figures/figure2.png",width = 10, dpi = 300, bg = "white")
 ```
 
 # 5. Guardar datos
 
 ```{r guardar}
 
-write.csv(sf::st_drop_geometry(malaria_data),   "./Data/final_data/malaria_data.csv",   row.names = FALSE)
+write.csv(sf::st_drop_geometry(malaria_data), "./Data/final_data/malaria_data.csv", row.names = FALSE)
 write.csv(sf::st_drop_geometry(malaria_data_v), "./Data/final_data/malaria_data_v.csv", row.names = FALSE)
 write.csv(sf::st_drop_geometry(malaria_data_f), "./Data/final_data/malaria_data_f.csv", row.names = FALSE)
 
 ```
-
-```{r}
-
-```
-

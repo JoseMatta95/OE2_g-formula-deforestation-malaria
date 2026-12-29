@@ -1,0 +1,459 @@
+---
+title: "G-formula: desplazamiento de la deforestación por distrito"
+output: html_document
+date: "2026-11-16"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(glmmTMB)
+library(parallel)
+library(cowplot)
+
+source("./_functions.R")
+```
+
+```{r}
+malaria_data<- read.csv("./Data/final_data/malaria_data.csv")
+malaria_data_v<- read.csv("./Data/final_data/malaria_data_v.csv")
+malaria_data_f<- read.csv("./Data/final_data/malaria_data_f.csv")
+```
+
+```{r}
+RNGkind("L'Ecuyer-CMRG")
+n_mc<- 5000
+B<- 400
+n_cores<- max(1L, detectCores() - 2L)
+year_seq<- sort(unique(malaria_data$year))
+t0<- min(year_seq)
+mults<- c(1, 1.5, 1.75, 2, 2.5)
+```
+
+```{r}
+f_evi_primary<- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_temp_primary<- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_primary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
+f_prep_primary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
+f_anthropic_primary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_primary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_primary<- list(f_evi_primary, f_temp_primary, f_dr_primary, f_prep_primary, f_anthropic_primary, f_migration_primary)
+
+f_evi_secondary<- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_temp_secondary<- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_secondary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
+f_prep_secondary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
+f_anthropic_secondary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_secondary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+
+list_conf_secondary<- list(f_evi_secondary, f_temp_secondary, f_dr_secondary, f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
+
+f_y_primary_ring2<- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_primary_km2_lag + log_ring2_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+f_y_primary_ring7<- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_primary_km2_lag + log_ring7_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+f_y_secondary_ring2<- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_secondary_km2_lag + log_ring2_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+
+f_y_secondary_ring7<- malaria_cases ~ 1 +
+  offset(log(pop_worldp)) +
+  log_mapbiomas_def_secondary_km2_lag + log_ring7_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag +
+  trange_lag + prep_dist_lag + area_oil_km2 + protected_area_total +
+  edu_prop_lag + wi_prop_lag + evi_dist_lag + spei_24_dist_lag +
+  prop_migration_lag + cambio_antropico_notala_lag
+```
+
+# MALARIA TOTAL
+
+## Modelos
+
+```{r}
+set.seed(123)
+ids<- sample(unique(malaria_data$iddist), size = n_mc, replace = TRUE)
+mc_data<- bind_rows(lapply(seq_along(ids), function(j) malaria_data %>% filter(iddist == ids[j]) %>% mutate(mc_id = j)))
+```
+
+```{r}
+conf_primary<- list()
+conf_secondary<- list()
+for (i in year_seq) {
+  data_i<- malaria_data %>% filter(year == i)
+  conf_primary[[as.character(i)]]<- lapply(list_conf_primary, function(f) glm(f, data = data_i))
+  conf_secondary[[as.character(i)]]<- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
+}
+
+outcome_primary_ring2<- list()
+outcome_primary_ring7<- list()
+outcome_secondary_ring2<- list()
+outcome_secondary_ring7<- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i<- malaria_data %>% filter(year == i)
+  outcome_primary_ring2[[as.character(i)]]<- glmmTMB(f_y_primary_ring2, data = data_i, family = nbinom1())
+  outcome_primary_ring7[[as.character(i)]]<- glmmTMB(f_y_primary_ring7, data = data_i, family = nbinom1())
+  outcome_secondary_ring2[[as.character(i)]]<- glmmTMB(f_y_secondary_ring2, data = data_i, family = nbinom1())
+  outcome_secondary_ring7[[as.character(i)]]<- glmmTMB(f_y_secondary_ring7, data = data_i, family = nbinom1())
+}
+```
+
+## Estimación puntual
+
+```{r}
+point<- list(
+  primary_ring2 = run_shift(mc_data, conf_primary, outcome_primary_ring2, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults, seed = 123),
+  primary_ring7 = run_shift(mc_data, conf_primary, outcome_primary_ring7, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults, seed = 123),
+  secondary_ring2 = run_shift(mc_data, conf_secondary, outcome_secondary_ring2, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults, seed = 123),
+  secondary_ring7 = run_shift(mc_data, conf_secondary, outcome_secondary_ring7, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults, seed = 123)
+)
+```
+
+## Bootstrap
+
+```{r}
+boot<- list()
+set.seed(123)
+boot$primary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data, list_conf_primary, f_y_primary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot$primary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data, list_conf_primary, f_y_primary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot$secondary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data, list_conf_secondary, f_y_secondary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot$secondary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data, list_conf_secondary, f_y_secondary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+# P. VIVAX
+
+## Modelos
+
+```{r}
+set.seed(123)
+ids<- sample(unique(malaria_data_v$iddist), size = n_mc, replace = TRUE)
+mc_data_v<- bind_rows(lapply(seq_along(ids), function(j) malaria_data_v %>% filter(iddist == ids[j]) %>% mutate(mc_id = j)))
+```
+
+```{r}
+conf_primary_v<- list()
+conf_secondary_v<- list()
+for (i in year_seq) {
+  data_i<- malaria_data_v %>% filter(year == i)
+  conf_primary_v[[as.character(i)]]<- lapply(list_conf_primary, function(f) glm(f, data = data_i))
+  conf_secondary_v[[as.character(i)]]<- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
+}
+
+outcome_primary_ring2_v<- list()
+outcome_primary_ring7_v<- list()
+outcome_secondary_ring2_v<- list()
+outcome_secondary_ring7_v<- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i<- malaria_data_v %>% filter(year == i)
+  outcome_primary_ring2_v[[as.character(i)]]<- glmmTMB(f_y_primary_ring2, data = data_i, family = nbinom1())
+  outcome_primary_ring7_v[[as.character(i)]]<- glmmTMB(f_y_primary_ring7, data = data_i, family = nbinom1())
+  outcome_secondary_ring2_v[[as.character(i)]]<- glmmTMB(f_y_secondary_ring2, data = data_i, family = nbinom1())
+  outcome_secondary_ring7_v[[as.character(i)]]<- glmmTMB(f_y_secondary_ring7, data = data_i, family = nbinom1())
+}
+```
+
+## Estimación puntual
+
+```{r}
+point_v<- list(
+  primary_ring2 = run_shift(mc_data_v, conf_primary_v, outcome_primary_ring2_v, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults, seed = 123),
+  primary_ring7 = run_shift(mc_data_v, conf_primary_v, outcome_primary_ring7_v, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults, seed = 123),
+  secondary_ring2 = run_shift(mc_data_v, conf_secondary_v, outcome_secondary_ring2_v, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults, seed = 123),
+  secondary_ring7 = run_shift(mc_data_v, conf_secondary_v, outcome_secondary_ring7_v, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults, seed = 123)
+)
+```
+
+## Bootstrap
+
+```{r}
+boot_v<- list()
+set.seed(123)
+boot_v$primary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_v, list_conf_primary, f_y_primary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_v$primary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_v, list_conf_primary, f_y_primary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_v$secondary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_v, list_conf_secondary, f_y_secondary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_v$secondary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_v, list_conf_secondary, f_y_secondary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+# P. FALCIPARUM
+
+## Modelos
+
+```{r}
+set.seed(123)
+ids<- sample(unique(malaria_data_f$iddist), size = n_mc, replace = TRUE)
+mc_data_f<- bind_rows(lapply(seq_along(ids), function(j) malaria_data_f %>% filter(iddist == ids[j]) %>% mutate(mc_id = j)))
+```
+
+```{r}
+conf_primary_f<- list()
+conf_secondary_f<- list()
+for (i in year_seq) {
+  data_i<- malaria_data_f %>% filter(year == i)
+  conf_primary_f[[as.character(i)]]<- lapply(list_conf_primary, function(f) glm(f, data = data_i))
+  conf_secondary_f[[as.character(i)]]<- lapply(list_conf_secondary, function(f) glm(f, data = data_i))
+}
+
+outcome_primary_ring2_f<- list()
+outcome_primary_ring7_f<- list()
+outcome_secondary_ring2_f<- list()
+outcome_secondary_ring7_f<- list()
+for (i in year_seq[year_seq > t0]) {
+  data_i<- malaria_data_f %>% filter(year == i)
+  outcome_primary_ring2_f[[as.character(i)]]<- glmmTMB(f_y_primary_ring2, data = data_i, family = nbinom1())
+  outcome_primary_ring7_f[[as.character(i)]]<- glmmTMB(f_y_primary_ring7, data = data_i, family = nbinom1())
+  outcome_secondary_ring2_f[[as.character(i)]]<- glmmTMB(f_y_secondary_ring2, data = data_i, family = nbinom1())
+  outcome_secondary_ring7_f[[as.character(i)]]<- glmmTMB(f_y_secondary_ring7, data = data_i, family = nbinom1())
+}
+```
+
+## Estimación puntual
+
+```{r}
+point_f<- list(
+  primary_ring2 = run_shift(mc_data_f, conf_primary_f, outcome_primary_ring2_f, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults, seed = 123),
+  primary_ring7 = run_shift(mc_data_f, conf_primary_f, outcome_primary_ring7_f, year_seq, t0,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults, seed = 123),
+  secondary_ring2 = run_shift(mc_data_f, conf_secondary_f, outcome_secondary_ring2_f, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults, seed = 123),
+  secondary_ring7 = run_shift(mc_data_f, conf_secondary_f, outcome_secondary_ring7_f, year_seq, t0,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults, seed = 123)
+)
+```
+
+## Bootstrap
+
+```{r}
+boot_f<- list()
+set.seed(123)
+boot_f$primary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_f, list_conf_primary, f_y_primary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring2_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_f$primary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_f, list_conf_primary, f_y_primary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_primary_km2_lag", "log_ring7_def_primary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_f$secondary_ring2<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_f, list_conf_secondary, f_y_secondary_ring2, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring2_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+```{r}
+set.seed(123)
+boot_f$secondary_ring7<- mclapply(seq_len(B), function(b)
+  one_boot_shift(b, malaria_data_f, list_conf_secondary, f_y_secondary_ring7, year_seq, t0, n_mc,
+    "log_mapbiomas_def_secondary_km2_lag", "log_ring7_def_secondary_km2_lag", mults),
+  mc.cores = n_cores, mc.set.seed = TRUE)
+```
+
+# Resultados
+
+```{r}
+periods<- list("2011–2020" = 2011:2020, "2011–2016" = 2011:2016, "2017–2020" = 2017:2020)
+point_all<- list(total = point, vivax = point_v, falciparum = point_f)
+boot_all<- list(total = boot, vivax = boot_v, falciparum = boot_f)
+
+rr_res<- imap_dfr(point_all, function(pl, sp) {
+  imap_dfr(pl, function(pt, comb) {
+    reps<- keep(boot_all[[sp]][[comb]], ~ is.matrix(.x) && all(is.finite(.x)))
+    imap_dfr(periods, function(yrs, per) {
+      yp<- as.character(yrs)
+      map_dfr(2:ncol(pt), function(k) {
+        rr_b<- map_dbl(reps, ~ median(.x[yp, k] / .x[yp, 1]))
+        rd_b<- map_dbl(reps, ~ median(.x[yp, k] - .x[yp, 1]))
+        tibble(period = per, mult = mults[k], n_ok = length(reps),
+               RR = median(pt[yp, k] / pt[yp, 1]),
+               RR_lower = unname(quantile(rr_b, 0.025)), RR_upper = unname(quantile(rr_b, 0.975)),
+               RD = median(pt[yp, k] - pt[yp, 1]),
+               RD_lower = unname(quantile(rd_b, 0.025)), RD_upper = unname(quantile(rd_b, 0.975)))
+      })
+    }) %>%
+      mutate(combo = comb)
+  }) %>%
+    mutate(species = sp)
+}) %>%
+  separate(combo, into = c("type", "spec"), sep = "_") %>%
+  mutate(period = factor(period, levels = names(periods)),
+         spec = factor(spec, levels = c("ring2", "ring7"), labels = c("Ring 2 km", "Ring 7 km")))
+```
+
+```{r}
+rr_res %>%
+  mutate(
+    period = as.character(period),
+    RR = round(RR,1),
+    RR_lower = round(RR_lower,1),
+    RR_upper = round(RR_upper,1)
+  ) %>% 
+  filter(
+    period == "2011–2020"
+  ) %>% 
+  mutate(across(starts_with("RR"), ~ round(.x, 3)), across(starts_with("RD"), ~ round(.x, 1))) %>%
+  dplyr::select(species, type, spec, mult, RR, RR_lower, RR_upper)
+```
+
+```{r}
+boot_long<- imap_dfr(boot_all, function(bl, sp) {
+  imap_dfr(bl, function(reps, comb) {
+    imap_dfr(keep(reps, is.matrix), function(m, r) as_tibble(m, rownames = "year") %>% mutate(rep = r)) %>%
+      mutate(combo = comb)
+  }) %>%
+    mutate(species = sp)
+}) %>%
+  separate(combo, into = c("type", "spec"), sep = "_")
+
+write.csv(rr_res, "./Data/final_data/shift_rr.csv", row.names = FALSE)
+write.csv(boot_long, "./Data/final_data/shift_boot.csv", row.names = FALSE)
+```
+
+```{r}
+rr_res<- read.csv("./Data/final_data/shift_rr.csv") %>%
+  mutate(period = factor(period, levels = c("2011–2020", "2011–2016", "2017–2020")))
+```
+
+```{r}
+fig_primary<-
+  rr_res %>% 
+  mutate(
+    species = factor(species, levels = c('total','vivax','falciparum'),
+                    labels = c('Both species','P. vivax','P. falciparum'))
+  ) %>% 
+  filter(
+    type == "primary"
+  ) %>% 
+  ggplot(
+  ) +
+  geom_pointrange(aes(
+    y = RR, ymin = RR_lower, ymax = RR_upper, x = as.factor(mult), col = species
+  ),
+  position = position_dodge(width = .5)) +
+  
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  
+  facet_grid(spec~period, scales = "free") +
+  theme_bw() +
+  
+  theme(
+    legend.position = "none"
+  )
+
+```
+
+```{r}
+fig_secondary<-
+  rr_res %>% 
+  mutate(
+    species = factor(species, levels = c('total','vivax','falciparum'),
+                    labels = c('Both species','P. vivax','P. falciparum'))
+  ) %>% 
+  filter(
+    type == "secondary"
+  ) %>% 
+  ggplot(
+  ) +
+  geom_pointrange(aes(
+    y = RR, ymin = RR_lower, ymax = RR_upper, x = as.factor(mult), col = species
+  ),
+  position = position_dodge(width = .5)) +
+  
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  
+  facet_grid(spec~period, scales = "free") +
+  theme_bw() +
+  theme(
+    legend.position = "bottom"
+  )
+
+```
+
+```{r}
+plot_grid(
+  fig_primary + theme(axis.title.x = element_blank()),
+  fig_secondary,
+  
+  ncol = 1, labels = c("a","b")
+)
+```
+
+

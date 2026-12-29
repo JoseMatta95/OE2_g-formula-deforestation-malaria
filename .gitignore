@@ -3,6 +3,4 @@
 .RData
 .Ruserdata
 .positai
-*.R
-!_functions.R
-Data/final_data/
+.DS_Store
