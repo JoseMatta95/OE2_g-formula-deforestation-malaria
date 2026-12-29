@@ -34,21 +34,21 @@ mults<- c(1, 1.5, 1.75, 2, 2.5)
 ```
 
 ```{r}
-f_evi_primary<- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-f_temp_primary<- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag
-f_dr_primary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag
-f_prep_primary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag
-f_anthropic_primary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag
-f_migration_primary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_evi_primary<- evi_dist ~ 1 + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_temp_primary<- trange ~ 1 + trange_lag + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag
+f_dr_primary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag
+f_prep_primary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag
+f_anthropic_primary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag
+f_migration_primary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_primary_km2_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 
 list_conf_primary<- list(f_evi_primary, f_temp_primary, f_dr_primary, f_prep_primary, f_anthropic_primary, f_migration_primary)
 
-f_evi_secondary<- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
-f_temp_secondary<- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag
-f_dr_secondary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag
-f_prep_secondary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag
-f_anthropic_secondary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag
-f_migration_secondary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_evi_secondary<- evi_dist ~ 1 + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag + prop_migration_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
+f_temp_secondary<- trange ~ 1 + trange_lag + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag
+f_dr_secondary<- spei_24_dist ~ 1 + spei_24_dist_lag + prep_dist_lag + trange_lag + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag
+f_prep_secondary<- prep_dist ~ 1 + prep_dist_lag + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag
+f_anthropic_secondary<- cambio_antropico_notala ~ 1 + cambio_antropico_notala_lag + prop_migration_lag + protected_area_total + evi_dist_lag + wi_prop_lag + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag
+f_migration_secondary<- prop_migration ~ 1 + prop_migration_lag + log_mapbiomas_def_secondary_km2_lag + log_mapbiomas_def_primary_km2_lag + protected_area_total + cambio_antropico_notala_lag + evi_dist_lag + wi_prop_lag
 
 list_conf_secondary<- list(f_evi_secondary, f_temp_secondary, f_dr_secondary, f_prep_secondary, f_anthropic_secondary, f_migration_secondary)
 
